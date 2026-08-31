@@ -3,7 +3,7 @@ const LANGUAGE_KEY = "inventory-language-v1";
 const CLIENT_ID_KEY = "inventory-client-id-v1";
 const PENDING_SYNC_KEY = "inventory-pending-sync-v2-store-separated";
 const SYNC_INTERVAL_MS = 15000;
-const APP_VERSION = "20260601-monthly-split";
+const APP_VERSION = "20260831-logout";
 const languageNames = { ja: "日本語", my: "မြန်မာ", vi: "Tiếng Việt" };
 const speechLanguages = { ja: "ja-JP", my: "my-MM", vi: "vi-VN" };
 const stores = [
@@ -39,7 +39,7 @@ const messages = {
     categoryPlaceholder: "例: ドリンク",
     close: "閉じる",
     counted: "入力済み",
-    countLead: "商品を選び、数量を音声または手入力で記録します。",
+    countLead: "商品を選び、足す数量または減らす数量を記録します。",
     countTitle: "棚卸入力",
     deleteProduct: "削除",
     deleteConfirm: "{name} を削除しますか？",
@@ -49,7 +49,7 @@ const messages = {
     editProduct: "編集",
     emptyMissing: "未入力の商品はありません",
     addStock: "在庫を足す",
-    addStockSaveNote: "加算もここで確定",
+    addStockSaveNote: "加算・減算をここで確定",
     inputOk: "入力OK",
     offlineReady: "オフラインでも入力できます。復旧後に同期します",
     offlinePending: "オフライン保存中。オンライン復旧後に反映します",
@@ -60,6 +60,8 @@ const messages = {
     inventoryAmount: "棚卸額",
     currentInventoryAmount: "今月棚卸高",
     languageChanged: "{language}表示に切り替えました",
+    logout: "ログアウト",
+    logoutConfirm: "ログアウトしますか？",
     lastInventoryAmount: "先月棚卸高",
     masterDirty: "商品マスターに未保存の変更があります",
     masterLead: "商品名、分類、単位、単価を登録します。",
@@ -67,8 +69,10 @@ const messages = {
     missing: "未入力",
     missingProducts: "未入力の商品",
     noProducts: "該当する商品がありません",
+    noQuantityChange: "足す数量または減らす数量を入力してください",
     incompleteSaveWarning: "未入力箇所があります。入力を終えて保存してください。",
     notSelected: "未選択",
+    negativeStockNotAllowed: "合計数量が0未満になるため保存できません",
     productDeleted: "商品を削除しました。確定して保存してください",
     productList: "商品一覧",
     productName: "商品名",
@@ -107,6 +111,7 @@ const messages = {
     saveAll: "確定して保存",
     savedAt: "保存済み {date}",
     saveSelected: "この商品を確定",
+    subtractStock: "在庫を減らす",
     screenSwitch: "画面切替",
     staffQr: "棚卸入力QRコード",
     staffQrHelper: "入力補助者はQRコードからログイン",
@@ -129,6 +134,10 @@ const messages = {
     monthlyManualCancel: "入力をクリア",
     monthlySaved: "月次記録を保存しました",
     monthlyMonth: "対象月",
+    restorePreviousInventory: "前回棚卸商品を今月へ反映",
+    restorePreviousInventoryConfirm: "前回の月次棚卸で数量が入っていた商品を、現在の商品マスターへ反映します。既存商品は残します。",
+    restorePreviousInventoryDone: "前回棚卸の商品を反映しました（追加 {count} 件）",
+    restorePreviousInventoryEmpty: "反映できる前回棚卸の商品がありません",
     foodInventoryAmount: "食品棚卸額",
     alcoholInventoryAmount: "酒類棚卸額",
     monthlyDelete: "削除",
@@ -152,7 +161,7 @@ const messages = {
     voiceReady: "音声入力ボタンを押して数量を話してください",
     voiceSelectProduct: "商品を選ぶと音声入力できます",
     voiceListening: "聞き取り中です",
-    voiceParsed: "「{transcript}」を {quantity} として入力しました",
+    voiceParsed: "「{transcript}」を +{quantity} として入力しました",
     voiceParseFailed: "聞き取り結果「{transcript}」から数量を判定できませんでした"
   },
   my: {
@@ -163,7 +172,7 @@ const messages = {
     categoryPlaceholder: "ဥပမာ: အချိုရည်",
     close: "ပိတ်မည်",
     counted: "ဖြည့်ပြီး",
-    countLead: "ပစ္စည်းကိုရွေးပြီး အရေအတွက်ကို အသံဖြင့် သို့မဟုတ် လက်ဖြင့် ထည့်ပါ။",
+    countLead: "ပစ္စည်းကိုရွေးပြီး ထပ်ပေါင်းမည့် သို့မဟုတ် လျှော့မည့် အရေအတွက်ကို ထည့်ပါ။",
     countTitle: "စာရင်းစစ် ထည့်ရန်",
     deleteProduct: "ဖျက်မည်",
     deleteConfirm: "{name} ကို ဖျက်မလား။",
@@ -173,7 +182,7 @@ const messages = {
     editProduct: "ပြင်မည်",
     emptyMissing: "မဖြည့်ရသေးသော ပစ္စည်း မရှိပါ",
     addStock: "လက်ကျန် ထပ်ပေါင်း",
-    addStockSaveNote: "ထပ်ပေါင်းလည်း ဤနေရာတွင် အတည်ပြု",
+    addStockSaveNote: "ထပ်ပေါင်း/လျှော့ခြင်းကို ဤနေရာတွင် အတည်ပြု",
     inputOk: "入力OK",
     offlineReady: "အော့ဖ်လိုင်း에서도 ထည့်နိုင်သည်။ ပြန်ချိတ်လျှင် စင့်ခ်မည်",
     offlinePending: "အော့ဖ်လိုင်း သိမ်းထားသည်။ အွန်လိုင်းပြန်ဖြစ်လျှင် တင်မည်",
@@ -184,6 +193,8 @@ const messages = {
     inventoryAmount: "စာရင်းစစ်တန်ဖိုး",
     currentInventoryAmount: "ယခုလ စာရင်းတန်ဖိုး",
     languageChanged: "{language} သို့ ပြောင်းထားသည်",
+    logout: "ထွက်မည်",
+    logoutConfirm: "ထွက်မလား။",
     lastInventoryAmount: "ပြီးခဲ့သည့်လ စာရင်းတန်ဖိုး",
     masterDirty: "ပစ္စည်းမာစတာတွင် မသိမ်းရသေးသော ပြောင်းလဲမှုရှိသည်",
     masterLead: "ပစ္စည်းအမည်၊ အမျိုးအစား၊ ယူနစ်၊ ဈေးနှုန်းကို မှတ်ပုံတင်ပါ။",
@@ -191,8 +202,10 @@ const messages = {
     missing: "မဖြည့်ရသေး",
     missingProducts: "မဖြည့်ရသေးသော ပစ္စည်းများ",
     noProducts: "ကိုက်ညီသော ပစ္စည်း မရှိပါ",
+    noQuantityChange: "ထပ်ပေါင်းမည့် သို့မဟုတ် လျှော့မည့် အရေအတွက်ကို ထည့်ပါ",
     incompleteSaveWarning: "မဖြည့်ရသေးသော နေရာရှိပါသည်။ အားလုံးဖြည့်ပြီးမှ သိမ်းပါ။",
     notSelected: "မရွေးထားပါ",
+    negativeStockNotAllowed: "စုစုပေါင်းအရေအတွက်သည် 0 ထက်နည်းမည်ဖြစ်သောကြောင့် မသိမ်းနိုင်ပါ",
     productDeleted: "ပစ္စည်းကို ဖျက်ပြီးပါပြီ။ သိမ်းရန် ခလုတ်နှိပ်ပါ",
     productList: "ပစ္စည်းစာရင်း",
     productName: "ပစ္စည်းအမည်",
@@ -231,6 +244,7 @@ const messages = {
     saveAll: "အတည်ပြုပြီး သိမ်းမည်",
     savedAt: "သိမ်းပြီး {date}",
     saveSelected: "ဤပစ္စည်းကို အတည်ပြု",
+    subtractStock: "လက်ကျန် လျှော့",
     screenSwitch: "မျက်နှာပြင် ပြောင်းရန်",
     staffQr: "စာရင်းစစ်ထည့်ရန် QR ကုဒ်",
     staffQrHelper: "ကူညီထည့်သွင်းသူသည် QR ကုဒ်မှ ဝင်ပါ",
@@ -253,6 +267,10 @@ const messages = {
     monthlyManualCancel: "ထည့်ထားသည်ကို ရှင်းမည်",
     monthlySaved: "လစဉ်မှတ်တမ်း သိမ်းပြီးပါပြီ",
     monthlyMonth: "လ",
+    restorePreviousInventory: "ယခင်စာရင်းစစ်ပစ္စည်းများကို ယခုလသို့ ထည့်မည်",
+    restorePreviousInventoryConfirm: "ယခင်လစဉ်စာရင်းစစ်တွင် အရေအတွက်ရှိသော ပစ္စည်းများကို လက်ရှိပစ္စည်းမာစတာသို့ ထည့်မည်။ ရှိပြီးသားများကို ထိန်းထားမည်။",
+    restorePreviousInventoryDone: "ယခင်စာရင်းစစ်ပစ္စည်းများကို ထည့်ပြီးပါပြီ（အသစ် {count} ခု）",
+    restorePreviousInventoryEmpty: "ထည့်နိုင်သော ယခင်စာရင်းစစ်ပစ္စည်း မရှိပါ",
     foodInventoryAmount: "အစားအစာ စာရင်းတန်ဖိုး",
     alcoholInventoryAmount: "အရက် စာရင်းတန်ဖိုး",
     monthlyDelete: "ဖျက်မည်",
@@ -276,7 +294,7 @@ const messages = {
     voiceReady: "အသံခလုတ်ကို နှိပ်ပြီး အရေအတွက်ကို ပြောပါ",
     voiceSelectProduct: "ပစ္စည်းကို ရွေးပြီးမှ အသံဖြင့် ထည့်နိုင်သည်",
     voiceListening: "နားထောင်နေသည်",
-    voiceParsed: "「{transcript}」ကို {quantity} အဖြစ် ထည့်လိုက်သည်",
+    voiceParsed: "「{transcript}」ကို +{quantity} အဖြစ် ထည့်လိုက်သည်",
     voiceParseFailed: "「{transcript}」မှ အရေအတွက်ကို မဖတ်နိုင်ပါ"
   },
   vi: {
@@ -287,7 +305,7 @@ const messages = {
     categoryPlaceholder: "VD: Đồ uống",
     close: "Đóng",
     counted: "Đã nhập",
-    countLead: "Chọn sản phẩm rồi nhập số lượng bằng giọng nói hoặc nhập tay.",
+    countLead: "Chọn sản phẩm rồi nhập số lượng cộng thêm hoặc trừ bớt.",
     countTitle: "Nhập kiểm kê",
     deleteProduct: "Xóa",
     deleteConfirm: "Xóa {name}?",
@@ -297,7 +315,7 @@ const messages = {
     editProduct: "Sửa",
     emptyMissing: "Không còn sản phẩm chưa nhập",
     addStock: "Cộng thêm tồn",
-    addStockSaveNote: "Cộng thêm cũng xác nhận ở đây",
+    addStockSaveNote: "Xác nhận cộng/trừ tại đây",
     inputOk: "Đã nhập OK",
     offlineReady: "Có thể nhập khi mất mạng. Khi có mạng sẽ đồng bộ",
     offlinePending: "Đã lưu ngoại tuyến. Khi có mạng sẽ phản ánh",
@@ -308,6 +326,8 @@ const messages = {
     inventoryAmount: "Giá trị tồn",
     currentInventoryAmount: "Tồn cuối tháng này",
     languageChanged: "Đã chuyển sang {language}",
+    logout: "Đăng xuất",
+    logoutConfirm: "Bạn muốn đăng xuất?",
     lastInventoryAmount: "Tồn cuối tháng trước",
     masterDirty: "Có thay đổi chưa lưu trong danh mục sản phẩm",
     masterLead: "Đăng ký tên sản phẩm, nhóm, đơn vị và đơn giá.",
@@ -315,8 +335,10 @@ const messages = {
     missing: "Chưa nhập",
     missingProducts: "Sản phẩm chưa nhập",
     noProducts: "Không có sản phẩm phù hợp",
+    noQuantityChange: "Hãy nhập số lượng cộng thêm hoặc trừ bớt",
     incompleteSaveWarning: "Còn mục chưa nhập. Hãy nhập xong rồi lưu.",
     notSelected: "Chưa chọn",
+    negativeStockNotAllowed: "Không thể lưu vì tổng số lượng sẽ nhỏ hơn 0",
     productDeleted: "Đã xóa sản phẩm. Hãy xác nhận để lưu",
     productList: "Danh sách sản phẩm",
     productName: "Tên sản phẩm",
@@ -355,6 +377,7 @@ const messages = {
     saveAll: "Xác nhận và lưu",
     savedAt: "Đã lưu {date}",
     saveSelected: "Xác nhận sản phẩm này",
+    subtractStock: "Trừ bớt tồn",
     screenSwitch: "Chuyển màn hình",
     staffQr: "Mã QR nhập kiểm kê",
     staffQrHelper: "Người hỗ trợ nhập đăng nhập bằng mã QR",
@@ -377,6 +400,10 @@ const messages = {
     monthlyManualCancel: "Xóa nhập",
     monthlySaved: "Đã lưu ghi chép tháng",
     monthlyMonth: "Tháng",
+    restorePreviousInventory: "Phản ánh hàng kiểm kê trước",
+    restorePreviousInventoryConfirm: "Phản ánh các sản phẩm đã có số lượng trong lần chốt tháng trước vào danh mục hiện tại. Sản phẩm hiện có sẽ được giữ lại.",
+    restorePreviousInventoryDone: "Đã phản ánh hàng kiểm kê trước（thêm {count} mục）",
+    restorePreviousInventoryEmpty: "Không có hàng kiểm kê trước để phản ánh",
     foodInventoryAmount: "Giá trị tồn thực phẩm",
     alcoholInventoryAmount: "Giá trị tồn đồ uống có cồn",
     monthlyDelete: "Xóa",
@@ -400,7 +427,7 @@ const messages = {
     voiceReady: "Nhấn nút giọng nói rồi nói số lượng",
     voiceSelectProduct: "Chọn sản phẩm để dùng nhập giọng nói",
     voiceListening: "Đang nghe",
-    voiceParsed: "Đã nhập 「{transcript}」 là {quantity}",
+    voiceParsed: "Đã nhập 「{transcript}」 là +{quantity}",
     voiceParseFailed: "Không đọc được số lượng từ 「{transcript}」"
   }
 };
@@ -591,6 +618,7 @@ const elements = {
   currentStoreName: document.querySelector("#currentStoreName"),
   saveAllButton: document.querySelector("#saveAllButton"),
   draftSaveButton: document.querySelector("#draftSaveButton"),
+  logoutButtons: document.querySelectorAll("[data-action='logout']"),
   openQrButton: document.querySelector("#openQrButton"),
   copyQrUrlButton: document.querySelector("#copyQrUrlButton"),
   closeQrButton: document.querySelector("#closeQrButton"),
@@ -649,6 +677,7 @@ const elements = {
   monthlyCloseButton: document.querySelector("#monthlyCloseButton"),
   monthlyHistoryBody: document.querySelector("#monthlyHistoryBody"),
   monthlyHistoryCsvButton: document.querySelector("#monthlyHistoryCsvButton"),
+  restorePreviousInventoryButton: document.querySelector("#restorePreviousInventoryButton"),
   monthlyArchiveForm: document.querySelector("#monthlyArchiveForm"),
   monthlyArchiveId: document.querySelector("#monthlyArchiveId"),
   monthlyArchiveMonth: document.querySelector("#monthlyArchiveMonth"),
@@ -726,7 +755,7 @@ function loadState() {
 }
 
 function createInitialState() {
-  return normalizeState({ products: defaultProducts, counts: {}, tabletop: {}, savedAt: null });
+  return normalizeState({ products: defaultProducts, counts: {}, countEvents: [], tabletop: {}, savedAt: null });
 }
 
 function createLocalId(prefix = "id") {
@@ -740,8 +769,10 @@ function createLocalId(prefix = "id") {
 function normalizeState(value = {}) {
   return {
     products: Array.isArray(value.products) ? value.products : defaultProducts,
+    deletedProductIds: Array.isArray(value.deletedProductIds) ? value.deletedProductIds.map(String) : [],
     counts: value.counts && typeof value.counts === "object" ? value.counts : {},
     countUpdatedAt: value.countUpdatedAt && typeof value.countUpdatedAt === "object" ? value.countUpdatedAt : {},
+    countEvents: Array.isArray(value.countEvents) ? value.countEvents : [],
     tabletop: value.tabletop && typeof value.tabletop === "object" ? value.tabletop : {},
     tabletopUpdatedAt: value.tabletopUpdatedAt && typeof value.tabletopUpdatedAt === "object" ? value.tabletopUpdatedAt : {},
     routeTransitions: value.routeTransitions && typeof value.routeTransitions === "object" ? value.routeTransitions : {},
@@ -864,6 +895,58 @@ function getTimestamp(value) {
   return Number.isFinite(time) ? time : 0;
 }
 
+function normalizeDeletedProductIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))];
+}
+
+function normalizeProductForMerge(product) {
+  if (!product || typeof product !== "object") return null;
+  const id = String(product.id || "").trim();
+  const name = String(product.name || "").trim();
+  if (!id || !name) return null;
+  return {
+    ...product,
+    id,
+    name,
+    category: String(product.category || "").trim(),
+    unit: String(product.unit || "").trim(),
+    price: Number(product.price || 0)
+  };
+}
+
+function mergeProductMasters(existingProducts = [], incomingProducts = [], deletedProductIds = []) {
+  const deletedIds = new Set(normalizeDeletedProductIds(deletedProductIds));
+  const byId = new Map();
+  const nameToId = new Map();
+
+  existingProducts
+    .map(normalizeProductForMerge)
+    .filter(Boolean)
+    .forEach((product) => {
+      if (deletedIds.has(product.id)) return;
+      byId.set(product.id, product);
+      nameToId.set(product.name, product.id);
+    });
+
+  incomingProducts
+    .map(normalizeProductForMerge)
+    .filter(Boolean)
+    .forEach((product) => {
+      if (deletedIds.has(product.id)) return;
+      const matchedId = byId.has(product.id) ? product.id : nameToId.get(product.name);
+      if (matchedId) {
+        const mergedProduct = { ...byId.get(matchedId), ...product, id: matchedId };
+        byId.set(matchedId, mergedProduct);
+        nameToId.set(mergedProduct.name, matchedId);
+        return;
+      }
+      byId.set(product.id, product);
+      nameToId.set(product.name, product.id);
+    });
+
+  return [...byId.values()];
+}
+
 function mergeRemoteState(remoteValue) {
   const remote = normalizeState(remoteValue);
   const pending = getPendingSync();
@@ -875,7 +958,11 @@ function mergeRemoteState(remoteValue) {
   const remoteProductsTime = getTimestamp(remote.productsUpdatedAt);
 
   if (remoteProductsTime > localProductsTime) {
-    state.products = remote.products;
+    state.deletedProductIds = normalizeDeletedProductIds([
+      ...state.deletedProductIds,
+      ...remote.deletedProductIds
+    ]);
+    state.products = mergeProductMasters(state.products, remote.products, state.deletedProductIds);
     state.productsUpdatedAt = remote.productsUpdatedAt;
     if (!state.products.some((product) => product.id === selectedProductId)) {
       selectedProductId = state.products[0]?.id ?? null;
@@ -885,6 +972,8 @@ function mergeRemoteState(remoteValue) {
   if (storeChanged) {
     state.counts = { ...remote.counts };
     state.countUpdatedAt = { ...remote.countUpdatedAt };
+    state.countEvents = [...remote.countEvents];
+    state.deletedProductIds = [...remote.deletedProductIds];
     state.tabletop = JSON.parse(JSON.stringify(remote.tabletop || {}));
     state.tabletopUpdatedAt = { ...remote.tabletopUpdatedAt };
     state.inventoryArchives = [...remote.inventoryArchives];
@@ -902,23 +991,35 @@ function mergeRemoteState(remoteValue) {
     return;
   }
 
-  Object.entries(remote.counts).forEach(([productId, quantity]) => {
-    const remoteTime = getTimestamp(remote.countUpdatedAt[productId]);
-    const localTime = getTimestamp(state.countUpdatedAt[productId]);
-    if (remoteTime > localTime) {
-      state.counts[productId] = quantity;
-      state.countUpdatedAt[productId] = remote.countUpdatedAt[productId];
-    }
-  });
+  if (remote.countEvents.length) {
+    state.counts = { ...remote.counts };
+    state.countUpdatedAt = { ...remote.countUpdatedAt };
+    const eventMap = new Map(state.countEvents.map((event) => [event.id, event]));
+    remote.countEvents.forEach((event) => {
+      if (event?.id) eventMap.set(event.id, event);
+    });
+    state.countEvents = [...eventMap.values()]
+      .sort((left, right) => getTimestamp(left.createdAt) - getTimestamp(right.createdAt))
+      .slice(-5000);
+  } else {
+    Object.entries(remote.counts).forEach(([productId, quantity]) => {
+      const remoteTime = getTimestamp(remote.countUpdatedAt[productId]);
+      const localTime = getTimestamp(state.countUpdatedAt[productId]);
+      if (remoteTime > localTime) {
+        state.counts[productId] = quantity;
+        state.countUpdatedAt[productId] = remote.countUpdatedAt[productId];
+      }
+    });
 
-  Object.keys(remote.countUpdatedAt).forEach((productId) => {
-    const remoteTime = getTimestamp(remote.countUpdatedAt[productId]);
-    const localTime = getTimestamp(state.countUpdatedAt[productId]);
-    if (remoteTime > localTime && !Object.prototype.hasOwnProperty.call(remote.counts, productId)) {
-      delete state.counts[productId];
-      state.countUpdatedAt[productId] = remote.countUpdatedAt[productId];
-    }
-  });
+    Object.keys(remote.countUpdatedAt).forEach((productId) => {
+      const remoteTime = getTimestamp(remote.countUpdatedAt[productId]);
+      const localTime = getTimestamp(state.countUpdatedAt[productId]);
+      if (remoteTime > localTime && !Object.prototype.hasOwnProperty.call(remote.counts, productId)) {
+        delete state.counts[productId];
+        state.countUpdatedAt[productId] = remote.countUpdatedAt[productId];
+      }
+    });
+  }
 
   Object.entries(remote.tabletop).forEach(([itemId, entry]) => {
     const mergedEntry = { ...getTabletopEntry(itemId) };
@@ -953,10 +1054,12 @@ function mergeRemoteState(remoteValue) {
 
 function replaceLocalState(remoteValue) {
   const remote = normalizeState(remoteValue);
-  state.products = remote.products;
+  state.deletedProductIds = [...remote.deletedProductIds];
+  state.products = mergeProductMasters(state.products, remote.products, state.deletedProductIds);
   state.productsUpdatedAt = remote.productsUpdatedAt;
   state.counts = { ...remote.counts };
   state.countUpdatedAt = { ...remote.countUpdatedAt };
+  state.countEvents = [...remote.countEvents];
   state.tabletop = JSON.parse(JSON.stringify(remote.tabletop || {}));
   state.tabletopUpdatedAt = { ...remote.tabletopUpdatedAt };
   state.inventoryArchives = [...remote.inventoryArchives];
@@ -1036,18 +1139,77 @@ function getQuantity(productId) {
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
+function normalizeQuantity(value) {
+  const quantity = Number(value);
+  return Number.isFinite(quantity) ? Math.round(quantity * 1000000) / 1000000 : null;
+}
+
 function parseQuantityInput(value) {
   if (value === "" || value === null || value === undefined) return null;
   const quantity = Number(value);
   return Number.isFinite(quantity) ? quantity : null;
 }
 
-function getQuantityAfterAddition(product, quantityInput, addInput) {
-  const baseInput = parseQuantityInput(quantityInput.value);
-  const savedBase = getQuantity(product.id);
-  const additionInput = parseQuantityInput(addInput.value);
-  if (baseInput === null && savedBase === null && additionInput === null) return null;
-  return (baseInput ?? savedBase ?? 0) + (additionInput ?? 0);
+function getAdjustmentDelta(addInput, subtractInput) {
+  const additionInput = parseQuantityInput(addInput.value) ?? 0;
+  const subtractionInput = parseQuantityInput(subtractInput.value) ?? 0;
+  const delta = additionInput - subtractionInput;
+  return normalizeQuantity(delta) ?? 0;
+}
+
+function getQuantityAfterAdjustment(product, addInput, subtractInput) {
+  const current = getQuantity(product.id);
+  const delta = getAdjustmentDelta(addInput, subtractInput);
+  if (current === null && delta === 0) return null;
+  return normalizeQuantity((current ?? 0) + delta);
+}
+
+function mergeCountEventsIntoState(events = []) {
+  const knownIds = new Set(state.countEvents.map((event) => event.id).filter(Boolean));
+  let changed = false;
+
+  events.forEach((event) => {
+    if (!event?.id || knownIds.has(event.id)) return;
+    const delta = normalizeQuantity(event.delta);
+    if (!event.productId || delta === null || delta === 0) return;
+    knownIds.add(event.id);
+    state.countEvents.push({ ...event, delta });
+    const current = getQuantity(event.productId);
+    const nextQuantity = normalizeQuantity((current ?? 0) + delta);
+    if (nextQuantity === null || nextQuantity <= 0) {
+      delete state.counts[event.productId];
+    } else {
+      state.counts[event.productId] = nextQuantity;
+    }
+    state.countUpdatedAt[event.productId] = event.createdAt || new Date().toISOString();
+    changed = true;
+  });
+
+  if (changed) {
+    state.countEvents = state.countEvents
+      .sort((left, right) => getTimestamp(left.createdAt) - getTimestamp(right.createdAt))
+      .slice(-5000);
+  }
+  return changed;
+}
+
+function addCountEvent(productId, delta) {
+  const normalizedDelta = normalizeQuantity(delta);
+  if (normalizedDelta === null || normalizedDelta === 0) return false;
+  const event = {
+    id: createLocalId("count"),
+    productId,
+    delta: normalizedDelta,
+    createdAt: new Date().toISOString(),
+    clientId: getClientId()
+  };
+  mergeCountEventsIntoState([event]);
+  markDirty();
+  renderProductList();
+  renderSelectedAmount();
+  renderSummary();
+  renderStoreDashboard();
+  return true;
 }
 
 function formatQuantity(value) {
@@ -1877,7 +2039,7 @@ function renderSelectedProduct() {
   elements.selectedUnit.textContent = product.unit;
   elements.selectedPrice.textContent = currency.format(product.price);
   elements.selectedAmount.textContent = quantity === null ? "-" : currency.format(amount);
-  elements.quantityInput.value = quantity === null ? "" : formatQuantity(quantity);
+  elements.quantityInput.value = "";
   elements.addQuantityInput.value = "";
   renderEntryModal();
 }
@@ -1903,7 +2065,7 @@ function renderEntryModal() {
   elements.modalPrice.textContent = currency.format(product.price);
   elements.modalAmount.textContent = quantity === null ? "-" : currency.format(amount);
   if (document.activeElement !== elements.modalQuantityInput) {
-    elements.modalQuantityInput.value = quantity === null ? "" : formatQuantity(quantity);
+    elements.modalQuantityInput.value = "";
   }
   if (document.activeElement !== elements.modalAddQuantityInput) {
     elements.modalAddQuantityInput.value = "";
@@ -2181,20 +2343,30 @@ async function saveMonthlyArchive(event) {
   }
 }
 
-function setQuantity(productId, quantity) {
-  const updatedAt = new Date().toISOString();
-  const parsedQuantity = parseQuantityInput(quantity);
-  if (parsedQuantity === null) {
-    delete state.counts[productId];
-  } else {
-    state.counts[productId] = parsedQuantity;
+async function restorePreviousInventoryProducts() {
+  const ok = confirm(t("restorePreviousInventoryConfirm"));
+  if (!ok) return;
+
+  try {
+    const response = await fetch("./api/monthly-archive/restore-products", { method: "POST" });
+    if (!response.ok) throw new Error(`Restore previous inventory products failed: ${response.status}`);
+    const payload = await response.json();
+    if (payload.state) replaceLocalState(payload.state);
+    clearPendingSync();
+    isDirty = false;
+    const restoredCount = Number(payload.restoredCount || 0);
+    showToast(restoredCount > 0
+      ? t("restorePreviousInventoryDone", { count: formatter.format(restoredCount) })
+      : t("restorePreviousInventoryEmpty"));
+  } catch {
+    showToast(t("syncFailed"));
   }
-  state.countUpdatedAt[productId] = updatedAt;
-  markDirty();
-  renderProductList();
-  renderSelectedAmount();
-  renderSummary();
-  renderStoreDashboard();
+}
+
+function logoutUser() {
+  if (!confirm(t("logoutConfirm"))) return;
+  localStorage.removeItem(PENDING_SYNC_KEY);
+  window.location.href = `${window.location.protocol}//logout:logout@${window.location.host}/logout`;
 }
 
 function renderSelectedAmount() {
@@ -2206,8 +2378,8 @@ function renderSelectedAmount() {
 function updateEntryAmountPreviews() {
   const product = getSelectedProduct();
   if (!product) return;
-  const panelQuantity = getQuantityAfterAddition(product, elements.quantityInput, elements.addQuantityInput);
-  const modalQuantity = getQuantityAfterAddition(product, elements.modalQuantityInput, elements.modalAddQuantityInput);
+  const panelQuantity = getQuantityAfterAdjustment(product, elements.quantityInput, elements.addQuantityInput);
+  const modalQuantity = getQuantityAfterAdjustment(product, elements.modalQuantityInput, elements.modalAddQuantityInput);
   elements.selectedAmount.textContent = panelQuantity === null ? "-" : currency.format(product.price * panelQuantity);
   elements.modalAmount.textContent = modalQuantity === null ? "-" : currency.format(product.price * modalQuantity);
 }
@@ -2241,7 +2413,7 @@ function startVoiceInput(options = {}) {
     }
 
     quantityInput.value = formatQuantity(quantity);
-    setQuantity(product.id, quantity);
+    updateEntryAmountPreviews();
     voiceStatus.textContent = t("voiceParsed", { transcript, quantity: formatQuantity(quantity) });
   };
 
@@ -2381,10 +2553,19 @@ function recordProductSequence(productId) {
 function saveSelectedProduct() {
   const product = getSelectedProduct();
   if (!product) return;
-  const quantity = getQuantityAfterAddition(product, elements.quantityInput, elements.addQuantityInput);
+  const quantity = getQuantityAfterAdjustment(product, elements.quantityInput, elements.addQuantityInput);
+  const delta = getAdjustmentDelta(elements.quantityInput, elements.addQuantityInput);
+  if (delta === 0) {
+    showToast(t("noQuantityChange"));
+    return;
+  }
+  if (quantity !== null && quantity < 0) {
+    showToast(t("negativeStockNotAllowed"));
+    return;
+  }
   recordProductSequence(product.id);
-  setQuantity(product.id, quantity);
-  elements.quantityInput.value = quantity === null ? "" : formatQuantity(quantity);
+  addCountEvent(product.id, delta);
+  elements.quantityInput.value = "";
   elements.addQuantityInput.value = "";
   persistState();
 }
@@ -2392,10 +2573,19 @@ function saveSelectedProduct() {
 function saveSelectedProductFromModal() {
   const product = getSelectedProduct();
   if (!product) return;
-  const quantity = getQuantityAfterAddition(product, elements.modalQuantityInput, elements.modalAddQuantityInput);
+  const quantity = getQuantityAfterAdjustment(product, elements.modalQuantityInput, elements.modalAddQuantityInput);
+  const delta = getAdjustmentDelta(elements.modalQuantityInput, elements.modalAddQuantityInput);
+  if (delta === 0) {
+    showToast(t("noQuantityChange"));
+    return;
+  }
+  if (quantity !== null && quantity < 0) {
+    showToast(t("negativeStockNotAllowed"));
+    return;
+  }
   recordProductSequence(product.id);
-  setQuantity(product.id, quantity);
-  elements.modalQuantityInput.value = quantity === null ? "" : formatQuantity(quantity);
+  addCountEvent(product.id, delta);
+  elements.modalQuantityInput.value = "";
   elements.modalAddQuantityInput.value = "";
   persistState();
   closeEntryModal();
@@ -2411,6 +2601,7 @@ function addMasterProduct(product) {
     selectedProductId = product.id;
   }
 
+  state.deletedProductIds = state.deletedProductIds.filter((id) => id !== product.id);
   state.productsUpdatedAt = new Date().toISOString();
   persistState({ draft: true, silent: true });
   renderAll();
@@ -2474,8 +2665,10 @@ function deleteProduct(productId) {
   if (!ok) return;
 
   state.products = state.products.filter((item) => item.id !== productId);
+  state.deletedProductIds = normalizeDeletedProductIds([...state.deletedProductIds, productId]);
   delete state.counts[productId];
   delete state.countUpdatedAt[productId];
+  state.countEvents = state.countEvents.filter((event) => event.productId !== productId);
   delete state.routeTransitions[productId];
   Object.values(state.routeTransitions).forEach((transitions) => {
     delete transitions[productId];
@@ -2666,19 +2859,11 @@ elements.productList.addEventListener("click", (event) => {
   }
 });
 
-elements.quantityInput.addEventListener("input", () => {
-  const product = getSelectedProduct();
-  if (!product) return;
-  setQuantity(product.id, elements.quantityInput.value);
-});
+elements.quantityInput.addEventListener("input", updateEntryAmountPreviews);
 
 elements.addQuantityInput.addEventListener("input", updateEntryAmountPreviews);
 
-elements.modalQuantityInput.addEventListener("input", () => {
-  const product = getSelectedProduct();
-  if (!product) return;
-  setQuantity(product.id, elements.modalQuantityInput.value);
-});
+elements.modalQuantityInput.addEventListener("input", updateEntryAmountPreviews);
 
 elements.modalAddQuantityInput.addEventListener("input", updateEntryAmountPreviews);
 
@@ -2699,6 +2884,7 @@ elements.tabletopCsvButton?.addEventListener("click", () => downloadCsv("store",
 elements.summaryCsvButton?.addEventListener("click", () => downloadCsv("store", "summary"));
 elements.monthlyCloseButton?.addEventListener("click", closeMonthlyInventory);
 elements.monthlyHistoryCsvButton?.addEventListener("click", () => downloadCsv("store", "monthly"));
+elements.restorePreviousInventoryButton?.addEventListener("click", restorePreviousInventoryProducts);
 elements.monthlyArchiveForm?.addEventListener("submit", saveMonthlyArchive);
 elements.cancelMonthlyEditButton?.addEventListener("click", resetMonthlyArchiveForm);
 document.addEventListener("keydown", (event) => {
@@ -2724,6 +2910,7 @@ elements.saveSelectedButton.addEventListener("click", saveSelectedProduct);
 elements.modalSaveButton.addEventListener("click", saveSelectedProductFromModal);
 elements.draftSaveButton.addEventListener("click", saveDraft);
 elements.saveAllButton.addEventListener("click", finalizeSave);
+elements.logoutButtons.forEach((button) => button.addEventListener("click", logoutUser));
 elements.productForm.addEventListener("submit", handleProductSubmit);
 elements.masterCategory.addEventListener("focus", () => openPickerMenu(elements.categoryPickerMenu));
 elements.masterCategory.addEventListener("input", () => openPickerMenu(elements.categoryPickerMenu));

@@ -16,7 +16,7 @@ const DAILY_BACKUP_DIR = path.join(DATA_DIR, "daily_backups");
 const PFX_FILE = path.join(ROOT, "certs", "inventory-local.pfx");
 const PFX_PASSWORD = process.env.INVENTORY_HTTPS_PASSWORD || "inventory-local-dev";
 const USE_LOCAL_HTTPS = process.env.USE_LOCAL_HTTPS === "1";
-const APP_VERSION = "20260601-monthly-split";
+const APP_VERSION = "20260831-logout";
 
 process.on("uncaughtException", (error) => {
   fs.appendFileSync(ERROR_LOG, `${new Date().toISOString()} ${error.stack || error}\n`);
@@ -81,8 +81,10 @@ function createStoreData() {
   return {
     products: null,
     productsUpdatedAt: null,
+    deletedProductIds: [],
     counts: {},
     countUpdatedAt: {},
+    countEvents: [],
     tabletop: {},
     tabletopUpdatedAt: {},
     inventoryArchives: [],
@@ -103,8 +105,10 @@ function normalizeStoreData(value = {}) {
   return {
     products: Array.isArray(value.products) ? value.products : null,
     productsUpdatedAt: value.productsUpdatedAt ?? null,
+    deletedProductIds: Array.isArray(value.deletedProductIds) ? value.deletedProductIds.map(String) : [],
     counts: value.counts && typeof value.counts === "object" ? value.counts : {},
     countUpdatedAt: value.countUpdatedAt && typeof value.countUpdatedAt === "object" ? value.countUpdatedAt : {},
+    countEvents: Array.isArray(value.countEvents) ? value.countEvents : [],
     tabletop: value.tabletop && typeof value.tabletop === "object" ? value.tabletop : {},
     tabletopUpdatedAt: value.tabletopUpdatedAt && typeof value.tabletopUpdatedAt === "object" ? value.tabletopUpdatedAt : {},
     inventoryArchives: Array.isArray(value.inventoryArchives) ? value.inventoryArchives : [],
@@ -207,6 +211,122 @@ function getStoreProducts(serverState, storeId) {
 
 function getStoreProductsUpdatedAt(serverState, storeId) {
   return serverState.stores?.[storeId]?.productsUpdatedAt || serverState.productsUpdatedAt;
+}
+
+function normalizeDeletedProductIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))];
+}
+
+function normalizeProduct(product) {
+  if (!product || typeof product !== "object") return null;
+  const id = String(product.id || "").trim();
+  const name = String(product.name || "").trim();
+  if (!id || !name) return null;
+  return {
+    ...product,
+    id,
+    name,
+    category: String(product.category || "").trim(),
+    unit: String(product.unit || "").trim(),
+    price: Number(product.price || 0)
+  };
+}
+
+function mergeProductMasters(existingProducts = [], incomingProducts = [], deletedProductIds = []) {
+  const deletedIds = new Set(normalizeDeletedProductIds(deletedProductIds));
+  const byId = new Map();
+  const nameToId = new Map();
+
+  existingProducts
+    .map(normalizeProduct)
+    .filter(Boolean)
+    .forEach((product) => {
+      if (deletedIds.has(product.id)) return;
+      byId.set(product.id, product);
+      nameToId.set(product.name, product.id);
+    });
+
+  incomingProducts
+    .map(normalizeProduct)
+    .filter(Boolean)
+    .forEach((product) => {
+      if (deletedIds.has(product.id)) return;
+      const matchedId = byId.has(product.id) ? product.id : nameToId.get(product.name);
+      if (matchedId) {
+        const mergedProduct = { ...byId.get(matchedId), ...product, id: matchedId };
+        byId.set(matchedId, mergedProduct);
+        nameToId.set(mergedProduct.name, matchedId);
+        return;
+      }
+      byId.set(product.id, product);
+      nameToId.set(product.name, product.id);
+    });
+
+  return [...byId.values()];
+}
+
+function removeDeletedProductData(store, deletedProductIds = []) {
+  normalizeDeletedProductIds(deletedProductIds).forEach((productId) => {
+    delete store.counts[productId];
+    delete store.countUpdatedAt[productId];
+  });
+  const deletedIds = new Set(normalizeDeletedProductIds(deletedProductIds));
+  if (deletedIds.size) {
+    store.countEvents = store.countEvents.filter((event) => !deletedIds.has(event.productId));
+  }
+}
+
+function parseQuantityValue(value) {
+  const quantity = Number(value);
+  return Number.isFinite(quantity) ? quantity : null;
+}
+
+function normalizeCountEvent(event) {
+  if (!event || typeof event !== "object") return null;
+  const productId = String(event.productId || "");
+  const delta = parseQuantityValue(event.delta);
+  if (!productId || delta === null || delta === 0) return null;
+  return {
+    id: String(event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
+    productId,
+    delta,
+    createdAt: event.createdAt || new Date().toISOString(),
+    clientId: event.clientId ? String(event.clientId) : "",
+    note: event.note ? String(event.note) : ""
+  };
+}
+
+function applyCountEvent(store, event) {
+  const current = parseQuantityValue(store.counts[event.productId]);
+  const nextQuantity = (current ?? 0) + event.delta;
+  if (nextQuantity <= 0) {
+    delete store.counts[event.productId];
+  } else {
+    store.counts[event.productId] = Math.round(nextQuantity * 1000000) / 1000000;
+  }
+  store.countUpdatedAt[event.productId] = event.createdAt;
+}
+
+function mergeCountEvents(store, events) {
+  if (!Array.isArray(events) || !events.length) return false;
+  const knownIds = new Set(store.countEvents.map((event) => event.id).filter(Boolean));
+  let changed = false;
+
+  events.forEach((rawEvent) => {
+    const event = normalizeCountEvent(rawEvent);
+    if (!event || knownIds.has(event.id)) return;
+    knownIds.add(event.id);
+    store.countEvents.push(event);
+    applyCountEvent(store, event);
+    changed = true;
+  });
+
+  if (changed) {
+    store.countEvents = store.countEvents
+      .sort((left, right) => timestamp(left.createdAt) - timestamp(right.createdAt))
+      .slice(-5000);
+  }
+  return changed;
 }
 
 function buildProductMasterArchive(store, products, reason) {
@@ -312,6 +432,8 @@ function buildClientState(serverState, user) {
     products: getStoreProducts(serverState, user.storeId),
     productsUpdatedAt: getStoreProductsUpdatedAt(serverState, user.storeId),
     ...storeData,
+    deletedProductIds: storeData.deletedProductIds,
+    countEvents: storeData.countEvents,
     products: getStoreProducts(serverState, user.storeId),
     productsUpdatedAt: getStoreProductsUpdatedAt(serverState, user.storeId),
     currentStoreId: user.storeId,
@@ -493,22 +615,32 @@ function mergeState(current, incoming, user) {
 
   if (timestamp(incoming.productsUpdatedAt) > timestamp(store.productsUpdatedAt) && Array.isArray(incoming.products)) {
     archiveStoreProducts(store, { id: user.storeId, name: user.storeName }, getStoreProducts(next, user.storeId), "before-store-master-update");
-    store.products = incoming.products;
+    store.deletedProductIds = normalizeDeletedProductIds([
+      ...store.deletedProductIds,
+      ...(incoming.deletedProductIds || [])
+    ]);
+    store.products = mergeProductMasters(getStoreProducts(next, user.storeId), incoming.products, store.deletedProductIds);
+    removeDeletedProductData(store, store.deletedProductIds);
     store.productsUpdatedAt = incoming.productsUpdatedAt;
   } else if (!next.products.length && Array.isArray(incoming.products)) {
-    next.products = incoming.products;
+    next.products = mergeProductMasters(next.products, incoming.products, incoming.deletedProductIds || []);
     next.productsUpdatedAt = incoming.productsUpdatedAt || incoming.savedAt || new Date().toISOString();
   }
 
-  Object.entries(incoming.countUpdatedAt || {}).forEach(([productId, updatedAt]) => {
-    if (timestamp(updatedAt) <= timestamp(store.countUpdatedAt[productId])) return;
-    if (Object.prototype.hasOwnProperty.call(incoming.counts || {}, productId)) {
-      store.counts[productId] = incoming.counts[productId];
-    } else {
-      delete store.counts[productId];
-    }
-    store.countUpdatedAt[productId] = updatedAt;
-  });
+  const hasCountEvents = Array.isArray(incoming.countEvents) && incoming.countEvents.length > 0;
+  if (hasCountEvents) {
+    mergeCountEvents(store, incoming.countEvents);
+  } else {
+    Object.entries(incoming.countUpdatedAt || {}).forEach(([productId, updatedAt]) => {
+      if (timestamp(updatedAt) <= timestamp(store.countUpdatedAt[productId])) return;
+      if (Object.prototype.hasOwnProperty.call(incoming.counts || {}, productId)) {
+        store.counts[productId] = incoming.counts[productId];
+      } else {
+        delete store.counts[productId];
+      }
+      store.countUpdatedAt[productId] = updatedAt;
+    });
+  }
 
   Object.entries(incoming.tabletop || {}).forEach(([itemId, entry]) => {
     const mergedEntry = { ...(store.tabletop[itemId] || {}) };
@@ -548,6 +680,7 @@ function closeMonthlyInventory(current, user) {
   store.inventoryArchives = [archive, ...store.inventoryArchives].slice(0, 36);
   store.counts = {};
   store.countUpdatedAt = {};
+  store.countEvents = [];
   store.savedAt = archive.closedAt;
   next.stores[user.storeId] = store;
   return next;
@@ -565,7 +698,11 @@ function publishAsakaMaster(current, user) {
   storeSettings.forEach((store) => {
     const storeData = normalizeStoreData(next.stores[store.id]);
     archiveStoreProducts(storeData, store, getStoreProducts(next, store.id), "before-asaka-master-publish");
-    storeData.products = sourceProducts.map((product) => ({ ...product }));
+    storeData.products = mergeProductMasters(
+      getStoreProducts(next, store.id),
+      sourceProducts.map((product) => ({ ...product })),
+      storeData.deletedProductIds
+    );
     storeData.productsUpdatedAt = updatedAt;
     next.stores[store.id] = storeData;
   });
@@ -617,6 +754,38 @@ function saveMonthlyArchive(current, user, payload) {
     .slice(0, 36);
   next.stores[user.storeId] = store;
   return next;
+}
+
+function restoreProductsFromLatestInventoryArchive(current, user) {
+  const next = normalizeServerState(current);
+  const store = normalizeStoreData(next.stores[user.storeId]);
+  const latestArchive = store.inventoryArchives
+    .filter((archive) => Array.isArray(archive.rows) && archive.rows.some((row) => row.quantity !== null && row.quantity !== undefined))
+    .sort((left, right) => timestamp(right.closedAt) - timestamp(left.closedAt))[0];
+
+  if (!latestArchive) {
+    return { state: next, restoredCount: 0 };
+  }
+
+  const restoreProducts = latestArchive.rows
+    .filter((row) => row.quantity !== null && row.quantity !== undefined)
+    .map((row) => normalizeProduct({
+      id: row.productId,
+      name: row.name,
+      category: row.category,
+      unit: row.unit,
+      price: row.price
+    }))
+    .filter(Boolean);
+
+  const beforeIds = new Set(getStoreProducts(next, user.storeId).map((product) => product.id));
+  archiveStoreProducts(store, { id: user.storeId, name: user.storeName }, getStoreProducts(next, user.storeId), "before-restore-from-inventory-archive");
+  store.products = mergeProductMasters(getStoreProducts(next, user.storeId), restoreProducts, store.deletedProductIds);
+  store.productsUpdatedAt = new Date().toISOString();
+  next.stores[user.storeId] = store;
+
+  const restoredCount = store.products.filter((product) => !beforeIds.has(product.id)).length;
+  return { state: next, restoredCount };
 }
 
 function readRequestBody(request) {
@@ -720,6 +889,27 @@ async function handleApi(request, response, user) {
     return;
   }
 
+  if (apiPath === "/api/monthly-archive/restore-products") {
+    if (request.method !== "POST") {
+      response.writeHead(405, { ...noIndexHeaders, "Content-Type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Method not allowed" }));
+      return;
+    }
+
+    const restored = restoreProductsFromLatestInventoryArchive(readState(), user);
+    writeState(restored.state);
+    response.writeHead(200, {
+      ...noIndexHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    });
+    response.end(JSON.stringify({
+      state: buildClientState(restored.state, user),
+      restoredCount: restored.restoredCount
+    }));
+    return;
+  }
+
   if (apiPath === "/api/export.csv") {
     if (request.method !== "GET") {
       response.writeHead(405, { ...noIndexHeaders, "Content-Type": "application/json; charset=utf-8" });
@@ -794,6 +984,38 @@ function requestLogin(response) {
     "Content-Type": "text/plain; charset=utf-8"
   });
   response.end("パスワードを入力してください");
+}
+
+function requestLoggedOut(response) {
+  response.writeHead(401, {
+    ...noIndexHeaders,
+    "WWW-Authenticate": 'Basic realm="Inventory Preview", charset="UTF-8"',
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  response.end(`<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow,noarchive">
+    <title>ログアウトしました</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #f5f6f2; color: #1f2933; }
+      main { width: min(92vw, 420px); padding: 28px; border: 1px solid #d8ddd2; border-radius: 8px; background: #fff; box-shadow: 0 14px 32px rgba(31,41,51,.12); }
+      h1 { margin: 0 0 10px; font-size: 24px; }
+      p { margin: 0 0 18px; color: #667085; line-height: 1.7; }
+      a { display: inline-flex; min-height: 44px; align-items: center; padding: 0 16px; border-radius: 8px; background: #0f766e; color: #fff; font-weight: 700; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>ログアウトしました</h1>
+      <p>もう一度使う場合は、ログインIDとパスワードを入力してください。</p>
+      <a href="/staff.html?v=${APP_VERSION}">ログイン画面へ</a>
+    </main>
+  </body>
+</html>`);
 }
 
 function getPublicOrigin(request) {
@@ -928,6 +1150,12 @@ function patchClientScriptForStoreMasters(source) {
 }
 
 async function handleRequest(request, response) {
+  const url = new URL(request.url, `https://${request.headers.host}`);
+  if (url.pathname === "/logout") {
+    requestLoggedOut(response);
+    return;
+  }
+
   const user = getRequestUser(request);
   if (!isPublicAsset(request) && !user) {
     requestLogin(response);

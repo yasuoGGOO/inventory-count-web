@@ -173,6 +173,19 @@ dt,
   width: 100%;
 }
 
+.logout-action {
+  border-color: #d8ddd2;
+  background: #fff;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.logout-action:hover:not(:disabled) {
+  border-color: #c2410c;
+  color: #c2410c;
+  background: #fff7ed;
+}
+
 .tabs {
   display: flex;
   gap: 8px;
@@ -189,6 +202,19 @@ dt,
   background: var(--text);
   border-color: var(--text);
   color: #fff;
+}
+
+.logout-tab {
+  margin-left: auto;
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #c2410c;
+  font-weight: 800;
+}
+
+.logout-tab:hover:not(:disabled) {
+  border-color: #c2410c;
+  background: #ffedd5;
 }
 
 main {

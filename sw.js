@@ -1,13 +1,13 @@
-const CACHE_NAME = "inventory-offline-v20260601-monthly-split-1";
+const CACHE_NAME = "inventory-offline-v20260831-logout-1";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",
   "./staff.html",
   "./manager.html",
   "./admin.html",
-  "./app.css?v=20260601-monthly-split",
-  "./app.js?v=20260601-monthly-split",
-  "./staff-qr.png?v=20260601-monthly-split"
+  "./app.css?v=20260831-logout",
+  "./app.js?v=20260831-logout",
+  "./staff-qr.png?v=20260831-logout"
 ];
 
 self.addEventListener("install", (event) => {
