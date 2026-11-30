@@ -322,7 +322,7 @@ function normalizeCountEvent(event) {
   if (!event || typeof event !== "object") return null;
   const productId = String(event.productId || "");
   const delta = parseQuantityValue(event.delta);
-  if (!productId || delta === null || delta === 0) return null;
+  if (!productId || event.delta === null || event.delta === "" || delta === null) return null;
   return {
     id: String(event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
     productId,
@@ -336,7 +336,7 @@ function normalizeCountEvent(event) {
 function applyCountEvent(store, event) {
   const current = parseQuantityValue(store.counts[event.productId]);
   const nextQuantity = (current ?? 0) + event.delta;
-  if (nextQuantity <= 0) {
+  if (nextQuantity < 0) {
     delete store.counts[event.productId];
   } else {
     store.counts[event.productId] = Math.round(nextQuantity * 1000000) / 1000000;

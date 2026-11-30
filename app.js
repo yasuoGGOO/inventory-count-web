@@ -108,7 +108,7 @@ const messages = {
     lastClosedInventory: "前回締め棚卸額",
     lastClosedDate: "前回締め日時",
     publishMaster: "朝霞マスターを全店舗へ配信",
-    publishMasterConfirm: "朝霞東口店の商品マスターを熊谷南口店・浦和道場店へ配信します。各店舗の商品マスターは朝霞の内容で上書きされます。",
+    publishMasterConfirm: "朝霞東口店の商品を熊谷南口店・浦和道場店へ配信します。共通商品の単価などが更新され、各店舗独自の商品と入力済み数量は残ります。",
     publishMasterDone: "朝霞の商品マスターを全店舗へ配信しました",
     saveAll: "確定して保存",
     savedAt: "保存済み {date}",
@@ -243,7 +243,7 @@ const messages = {
     lastClosedInventory: "နောက်ဆုံးပိတ် စာရင်းတန်ဖိုး",
     lastClosedDate: "နောက်ဆုံးပိတ်ချိန်",
     publishMaster: "Asaka မာစတာကို ဆိုင်အားလုံးသို့ပို့",
-    publishMasterConfirm: "Asaka Higashiguchi ဆိုင်၏ ပစ္စည်းမာစတာဖြင့် Kumagaya နှင့် Urawa ကို အစားထိုးမည်။",
+    publishMasterConfirm: "Asaka ဆိုင်မှ ပစ္စည်းများကို Kumagaya နှင့် Urawa သို့ ပို့မည်။ တူညီသော ပစ္စည်းများကို ပြင်ဆင်ပြီး ဆိုင်သီးသန့် ပစ္စည်းများနှင့် ရေတွက်ထားသော အရေအတွက်များကို ထိန်းထားမည်။",
     publishMasterDone: "Asaka ပစ္စည်းမာစတာကို ဆိုင်အားလုံးသို့ ပို့ပြီးပါပြီ",
     saveAll: "အတည်ပြုပြီး သိမ်းမည်",
     savedAt: "သိမ်းပြီး {date}",
@@ -378,7 +378,7 @@ const messages = {
     lastClosedInventory: "Giá trị chốt gần nhất",
     lastClosedDate: "Thời gian chốt gần nhất",
     publishMaster: "Phát danh mục Asaka cho toàn bộ cửa hàng",
-    publishMasterConfirm: "Danh mục sản phẩm của Asaka Higashiguchi sẽ ghi đè sang Kumagaya và Urawa.",
+    publishMasterConfirm: "Gửi sản phẩm của Asaka đến Kumagaya và Urawa. Sản phẩm chung được cập nhật, danh mục riêng và số lượng đã nhập được giữ lại.",
     publishMasterDone: "Đã phát danh mục Asaka cho toàn bộ cửa hàng",
     saveAll: "Xác nhận và lưu",
     savedAt: "Đã lưu {date}",
@@ -1149,7 +1149,7 @@ function getSelectedProduct() {
 
 function getQuantity(productId) {
   const value = state.counts[productId];
-  return Number.isFinite(Number(value)) ? Number(value) : null;
+  return parseQuantityInput(value);
 }
 
 function normalizeQuantity(value) {
@@ -1164,16 +1164,16 @@ function parseQuantityInput(value) {
 }
 
 function getAdjustmentDelta(addInput, subtractInput) {
-  const additionInput = parseQuantityInput(addInput.value) ?? 0;
-  const subtractionInput = parseQuantityInput(subtractInput.value) ?? 0;
-  const delta = additionInput - subtractionInput;
-  return normalizeQuantity(delta) ?? 0;
+  const additionInput = parseQuantityInput(addInput.value);
+  const subtractionInput = parseQuantityInput(subtractInput.value);
+  if (additionInput === null && subtractionInput === null) return null;
+  return normalizeQuantity((additionInput ?? 0) - (subtractionInput ?? 0));
 }
 
 function getQuantityAfterAdjustment(product, addInput, subtractInput) {
   const current = getQuantity(product.id);
   const delta = getAdjustmentDelta(addInput, subtractInput);
-  if (current === null && delta === 0) return null;
+  if (delta === null) return current;
   return normalizeQuantity((current ?? 0) + delta);
 }
 
@@ -1184,12 +1184,12 @@ function mergeCountEventsIntoState(events = []) {
   events.forEach((event) => {
     if (!event?.id || knownIds.has(event.id)) return;
     const delta = normalizeQuantity(event.delta);
-    if (!event.productId || delta === null || delta === 0) return;
+    if (!event.productId || delta === null) return;
     knownIds.add(event.id);
     state.countEvents.push({ ...event, delta });
     const current = getQuantity(event.productId);
     const nextQuantity = normalizeQuantity((current ?? 0) + delta);
-    if (nextQuantity === null || nextQuantity <= 0) {
+    if (nextQuantity === null || nextQuantity < 0) {
       delete state.counts[event.productId];
     } else {
       state.counts[event.productId] = nextQuantity;
@@ -1208,7 +1208,7 @@ function mergeCountEventsIntoState(events = []) {
 
 function addCountEvent(productId, delta) {
   const normalizedDelta = normalizeQuantity(delta);
-  if (normalizedDelta === null || normalizedDelta === 0) return false;
+  if (normalizedDelta === null) return false;
   const event = {
     id: createLocalId("count"),
     productId,
@@ -2702,7 +2702,7 @@ function saveSelectedProduct() {
   if (!product) return;
   const quantity = getQuantityAfterAdjustment(product, elements.quantityInput, elements.addQuantityInput);
   const delta = getAdjustmentDelta(elements.quantityInput, elements.addQuantityInput);
-  if (delta === 0) {
+  if (delta === null) {
     showToast(t("noQuantityChange"));
     return;
   }
@@ -2722,7 +2722,7 @@ function saveSelectedProductFromModal() {
   if (!product) return;
   const quantity = getQuantityAfterAdjustment(product, elements.modalQuantityInput, elements.modalAddQuantityInput);
   const delta = getAdjustmentDelta(elements.modalQuantityInput, elements.modalAddQuantityInput);
-  if (delta === 0) {
+  if (delta === null) {
     showToast(t("noQuantityChange"));
     return;
   }
@@ -2759,7 +2759,9 @@ async function publishMasterToStores() {
   const ok = confirm(t("publishMasterConfirm"));
   if (!ok) return;
 
+  elements.publishMasterButton.disabled = true;
   try {
+    if (!await syncWithServer()) throw new Error("Save before publishing failed");
     const response = await fetch("./api/master/publish", { method: "POST" });
     if (!response.ok) throw new Error(`Publish failed: ${response.status}`);
     const payload = await response.json();
@@ -2769,6 +2771,8 @@ async function publishMasterToStores() {
     showToast(t("publishMasterDone"));
   } catch {
     showToast(t("syncFailed"));
+  } finally {
+    elements.publishMasterButton.disabled = false;
   }
 }
 
