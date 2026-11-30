@@ -2282,6 +2282,69 @@ function renderSummary() {
     : `<div class="empty-state">${escapeHtml(t("emptyMissing"))}</div>`;
 }
 
+function downloadStoreBackup(data) {
+  const backup = { capturedAt: new Date().toISOString(), stores: { [data.currentStoreId]: data } };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `inventory-backup-${data.currentStoreId}-${Date.now()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function installBackupControls() {
+  const save = document.querySelector("#saveMasterButton");
+  if (!save) return;
+  const controls = document.createElement("div");
+  controls.className = "section-actions";
+  save.after(controls);
+  controls.append(save);
+  const download = document.createElement("button");
+  const restore = document.createElement("button");
+  const file = document.createElement("input");
+  download.type = restore.type = "button";
+  download.textContent = "バックアップ保存";
+  restore.textContent = "バックアップを反映";
+  file.type = "file";
+  file.accept = ".json,application/json";
+  file.hidden = true;
+  controls.append(download, restore, file);
+  download.addEventListener("click", () => downloadStoreBackup(state));
+  restore.addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const selected = file.files[0];
+    file.value = "";
+    if (!selected) return;
+    restore.disabled = true;
+    try {
+      const backup = JSON.parse(await selected.text());
+      const data = backup?.stores?.[state.currentStoreId];
+      if (data?.currentStoreId !== state.currentStoreId || !Array.isArray(data.products) ||
+          !Array.isArray(data.inventoryArchives)) {
+        showToast("この店舗のバックアップを選んでください");
+        return;
+      }
+      if (!confirm(`${state.currentStoreName}の商品${data.products.length}件・月次記録${data.inventoryArchives.length}件で現在のデータを置き換えます。続けますか？`)) return;
+      downloadStoreBackup(state);
+      const response = await fetch("./api/backup/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stores: { [state.currentStoreId]: data } })
+      });
+      if (!response.ok) throw new Error("Restore failed");
+      const payload = await response.json();
+      clearPendingSync();
+      isDirty = false;
+      replaceLocalState(payload.state);
+      showToast("バックアップを反映しました");
+    } catch {
+      showToast("バックアップを反映できませんでした");
+    } finally {
+      restore.disabled = false;
+    }
+  });
+}
+
 async function saveMasterChanges(event) {
   const button = event.currentTarget;
   button.disabled = true;
@@ -2968,6 +3031,7 @@ elements.saveAllButton.addEventListener("click", finalizeSave);
 elements.logoutButtons.forEach((button) => button.addEventListener("click", logoutUser));
 elements.productForm.addEventListener("submit", handleProductSubmit);
 document.querySelector("#saveMasterButton")?.addEventListener("click", saveMasterChanges);
+installBackupControls();
 elements.masterCategory.addEventListener("focus", () => openPickerMenu(elements.categoryPickerMenu));
 elements.masterCategory.addEventListener("input", () => openPickerMenu(elements.categoryPickerMenu));
 elements.masterUnit.addEventListener("focus", () => openPickerMenu(elements.unitPickerMenu));

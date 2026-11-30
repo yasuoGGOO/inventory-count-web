@@ -1,4 +1,4 @@
-const CACHE_NAME = "inventory-offline-v20261130-master-save";
+const CACHE_NAME = "inventory-offline-v20261130-store-backup";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",

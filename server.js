@@ -821,6 +821,28 @@ async function handleApi(request, response, user) {
   const url = new URL(request.url, `https://${request.headers.host}`);
   const apiPath = url.pathname;
 
+  if (apiPath === "/api/backup/restore" && request.method === "POST") {
+    const backup = JSON.parse(await readRequestBody(request));
+    const data = backup?.stores?.[user.storeId];
+    if (data?.currentStoreId !== user.storeId || !Array.isArray(data.products) ||
+        !Array.isArray(data.inventoryArchives) || !data.counts ||
+        typeof data.counts !== "object" || Array.isArray(data.counts) ||
+        !data.products.every((item) => item && typeof item.id === "string" && typeof item.name === "string")) {
+      response.writeHead(400, { ...noIndexHeaders, "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "Invalid store backup" }));
+      return;
+    }
+    const current = readState();
+    const now = new Date().toISOString();
+    current.stores[user.storeId] = normalizeStoreData({ ...data, productsUpdatedAt: now, savedAt: now });
+    writeState(current);
+    response.writeHead(200, {
+      ...noIndexHeaders, "Content-Type": "application/json", "Cache-Control": "no-store"
+    });
+    response.end(JSON.stringify({ state: buildClientState(current, user) }));
+    return;
+  }
+
   if (apiPath === "/api/monthly-close") {
     if (request.method !== "POST") {
       response.writeHead(405, { ...noIndexHeaders, "Content-Type": "application/json; charset=utf-8" });
