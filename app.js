@@ -2309,22 +2309,56 @@ function installBackupControls() {
   file.accept = ".json,application/json";
   file.hidden = true;
   controls.append(download, restore, file);
-  download.addEventListener("click", () => downloadStoreBackup(state));
-  restore.addEventListener("click", () => file.click());
+  download.addEventListener("click", async () => {
+    downloadStoreBackup(state);
+    try {
+      saveLocalState();
+      queueSyncState();
+      if (!await syncWithServer()) throw new Error("Sync failed");
+      const response = await fetch("./api/backup/latest", { method: "POST" });
+      if (!response.ok) throw new Error("Cloud backup unavailable");
+      showToast("最新のバックアップをクラウドにも保存しました");
+    } catch {
+      showToast("ダウンロードした控えを保管してください。クラウド保存は未完了です。");
+    }
+  });
+  restore.addEventListener("click", async () => {
+    restore.disabled = true;
+    try {
+      const response = await fetch("./api/backup/latest", { cache: "no-store" });
+      if (!response.ok) throw new Error("Latest backup unavailable");
+      const backup = await response.json();
+      await restoreBackup(backup);
+    } catch {
+      showToast("クラウドの控えを取得できません。手元の控えを選んでください。");
+      file.hidden = false;
+    } finally {
+      restore.disabled = false;
+    }
+  });
   file.addEventListener("change", async () => {
     const selected = file.files[0];
     file.value = "";
     if (!selected) return;
     restore.disabled = true;
     try {
-      const backup = JSON.parse(await selected.text());
+      await restoreBackup(JSON.parse(await selected.text()));
+    } catch {
+      showToast("バックアップを反映できませんでした");
+    } finally {
+      restore.disabled = false;
+    }
+  });
+
+  async function restoreBackup(backup) {
       const data = backup?.stores?.[state.currentStoreId];
       if (data?.currentStoreId !== state.currentStoreId || !Array.isArray(data.products) ||
           !Array.isArray(data.inventoryArchives)) {
         showToast("この店舗のバックアップを選んでください");
         return;
       }
-      if (!confirm(`${state.currentStoreName}の商品${data.products.length}件・月次記録${data.inventoryArchives.length}件で現在のデータを置き換えます。続けますか？`)) return;
+      const date = backup.capturedAt ? new Date(backup.capturedAt).toLocaleString("ja-JP") : "-";
+      if (!confirm(`${state.currentStoreName}のバックアップ（${date}、商品${data.products.length}件・月次記録${data.inventoryArchives.length}件）で現在のデータを置き換えます。続けますか？`)) return;
       downloadStoreBackup(state);
       const response = await fetch("./api/backup/restore", {
         method: "POST",
@@ -2337,12 +2371,7 @@ function installBackupControls() {
       isDirty = false;
       replaceLocalState(payload.state);
       showToast("バックアップを反映しました");
-    } catch {
-      showToast("バックアップを反映できませんでした");
-    } finally {
-      restore.disabled = false;
-    }
-  });
+  }
 }
 
 async function saveMasterChanges(event) {

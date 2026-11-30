@@ -11,6 +11,11 @@ const DATA_DIR = process.env.DATA_DIR || ROOT;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const ERROR_LOG = path.join(DATA_DIR, "server.err.log");
 const STATE_FILE = path.join(DATA_DIR, "inventory_state.json");
+const d1Settings = [process.env.D1_ACCOUNT_ID, process.env.D1_DATABASE_ID, process.env.D1_API_TOKEN];
+const useD1 = d1Settings.some(Boolean);
+if (useD1 && !d1Settings.every(Boolean)) {
+  throw new Error("D1_ACCOUNT_ID, D1_DATABASE_ID and D1_API_TOKEN are required together");
+}
 const SEED_STATE_FILE = path.join(ROOT, "inventory_state.json");
 const DAILY_BACKUP_DIR = path.join(DATA_DIR, "daily_backups");
 const PFX_FILE = path.join(ROOT, "certs", "inventory-local.pfx");
@@ -133,7 +138,30 @@ function normalizeServerState(value = {}) {
   return next;
 }
 
-function readState() {
+async function queryD1(sql, params = []) {
+  const [accountId, databaseId, token] = d1Settings;
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(databaseId)}/query`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sql, params }),
+      signal: AbortSignal.timeout(12000)
+    }
+  );
+  if (!response.ok) throw new Error(`D1 request failed: ${response.status}`);
+  const payload = await response.json();
+  const result = payload.result?.[0];
+  if (!payload.success || !result?.success) throw new Error("D1 query failed");
+  return result.results;
+}
+
+async function readState() {
+  if (useD1) {
+    const rows = await queryD1("SELECT payload FROM inventory_state WHERE id = 1");
+    if (!rows?.[0]?.payload) throw new Error("Persistent inventory state has not been imported");
+    return normalizeServerState(JSON.parse(rows[0].payload));
+  }
   if (!fs.existsSync(STATE_FILE) && STATE_FILE !== SEED_STATE_FILE && fs.existsSync(SEED_STATE_FILE)) {
     fs.copyFileSync(SEED_STATE_FILE, STATE_FILE);
   }
@@ -144,8 +172,17 @@ function readState() {
   }
 }
 
-function writeState(state) {
-  fs.writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);
+async function writeState(state) {
+  if (useD1) {
+    await queryD1(
+      "INSERT INTO inventory_state (id, payload) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+      [JSON.stringify(state)]
+    );
+    return;
+  }
+  const temp = `${STATE_FILE}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(temp, STATE_FILE);
 }
 
 function getJstDateStamp(date = new Date()) {
@@ -172,23 +209,23 @@ function getDelayUntilNextJstFive(now = new Date()) {
   return targetJstMs - jstNowMs;
 }
 
-function backupStateForToday() {
+async function backupStateForToday() {
   fs.mkdirSync(DAILY_BACKUP_DIR, { recursive: true });
   const backupDate = getJstDateStamp();
   const backupPath = path.join(DAILY_BACKUP_DIR, `inventory_state_${backupDate}.json`);
   if (fs.existsSync(backupPath)) {
     return backupPath;
   }
-  const state = readState();
+  const state = await readState();
   fs.writeFileSync(backupPath, `${JSON.stringify(state, null, 2)}\n`, { flag: "wx" });
   return backupPath;
 }
 
 function scheduleDailyStateBackup() {
   const delay = getDelayUntilNextJstFive();
-  const timer = setTimeout(() => {
+  const timer = setTimeout(async () => {
     try {
-      const backupPath = backupStateForToday();
+      const backupPath = await backupStateForToday();
       console.log(`Daily inventory backup saved: ${backupPath}`);
     } catch (error) {
       fs.appendFileSync(ERROR_LOG, `${new Date().toISOString()} daily backup failed: ${error.stack || error}\n`);
@@ -821,6 +858,41 @@ async function handleApi(request, response, user) {
   const url = new URL(request.url, `https://${request.headers.host}`);
   const apiPath = url.pathname;
 
+  if (apiPath === "/api/backup/latest") {
+    if (!useD1 || !["GET", "POST"].includes(request.method)) {
+      response.writeHead(useD1 ? 405 : 404, noIndexHeaders);
+      response.end();
+      return;
+    }
+    if (request.method === "POST") {
+      const state = buildClientState(await readState(), user);
+      const capturedAt = new Date().toISOString();
+      await queryD1(
+        "INSERT INTO inventory_backups (store_id, payload, captured_at) VALUES (?, ?, ?) ON CONFLICT(store_id) DO UPDATE SET payload = excluded.payload, captured_at = excluded.captured_at",
+        [user.storeId, JSON.stringify(state), capturedAt]
+      );
+      response.writeHead(204, noIndexHeaders);
+      response.end();
+      return;
+    }
+    const [backup] = await queryD1(
+      "SELECT payload, captured_at FROM inventory_backups WHERE store_id = ?",
+      [user.storeId]
+    );
+    if (!backup) {
+      response.writeHead(404, { ...noIndexHeaders, "Cache-Control": "no-store" });
+      response.end();
+      return;
+    }
+    response.writeHead(200, {
+      ...noIndexHeaders, "Content-Type": "application/json", "Cache-Control": "no-store"
+    });
+    response.end(JSON.stringify({
+      capturedAt: backup.captured_at, stores: { [user.storeId]: JSON.parse(backup.payload) }
+    }));
+    return;
+  }
+
   if (apiPath === "/api/backup/restore" && request.method === "POST") {
     const backup = JSON.parse(await readRequestBody(request));
     const data = backup?.stores?.[user.storeId];
@@ -832,10 +904,10 @@ async function handleApi(request, response, user) {
       response.end(JSON.stringify({ error: "Invalid store backup" }));
       return;
     }
-    const current = readState();
+    const current = await readState();
     const now = new Date().toISOString();
     current.stores[user.storeId] = normalizeStoreData({ ...data, productsUpdatedAt: now, savedAt: now });
-    writeState(current);
+    await writeState(current);
     response.writeHead(200, {
       ...noIndexHeaders, "Content-Type": "application/json", "Cache-Control": "no-store"
     });
@@ -850,8 +922,8 @@ async function handleApi(request, response, user) {
       return;
     }
 
-    const closed = closeMonthlyInventory(readState(), user);
-    writeState(closed);
+    const closed = closeMonthlyInventory(await readState(), user);
+    await writeState(closed);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -868,14 +940,14 @@ async function handleApi(request, response, user) {
       return;
     }
 
-    const published = publishAsakaMaster(readState(), user);
+    const published = publishAsakaMaster(await readState(), user);
     if (!published) {
       response.writeHead(403, { ...noIndexHeaders, "Content-Type": "application/json; charset=utf-8" });
       response.end(JSON.stringify({ error: "Forbidden" }));
       return;
     }
 
-    writeState(published);
+    await writeState(published);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -894,8 +966,8 @@ async function handleApi(request, response, user) {
 
     const body = await readRequestBody(request);
     const payload = JSON.parse(body || "{}");
-    const deleted = deleteMonthlyArchive(readState(), user, String(payload.id || ""));
-    writeState(deleted);
+    const deleted = deleteMonthlyArchive(await readState(), user, String(payload.id || ""));
+    await writeState(deleted);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -914,8 +986,8 @@ async function handleApi(request, response, user) {
 
     const body = await readRequestBody(request);
     const payload = JSON.parse(body || "{}");
-    const saved = saveMonthlyArchive(readState(), user, payload);
-    writeState(saved);
+    const saved = saveMonthlyArchive(await readState(), user, payload);
+    await writeState(saved);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -932,8 +1004,8 @@ async function handleApi(request, response, user) {
       return;
     }
 
-    const restored = restoreProductsFromLatestInventoryArchive(readState(), user);
-    writeState(restored.state);
+    const restored = restoreProductsFromLatestInventoryArchive(await readState(), user);
+    await writeState(restored.state);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -956,7 +1028,7 @@ async function handleApi(request, response, user) {
     const scope = url.searchParams.get("scope") === "all" ? "all" : "store";
     const requestedType = url.searchParams.get("type");
     const type = ["tabletop", "monthly"].includes(requestedType) ? requestedType : "summary";
-    const currentState = readState();
+    const currentState = await readState();
     const csv = type === "tabletop"
       ? buildTabletopCsv(currentState, user, scope)
       : type === "monthly"
@@ -986,20 +1058,21 @@ async function handleApi(request, response, user) {
   }
 
   if (request.method === "GET") {
+    const state = buildClientState(await readState(), user);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store"
     });
-    response.end(JSON.stringify({ state: buildClientState(readState(), user) }));
+    response.end(JSON.stringify({ state }));
     return;
   }
 
   if (request.method === "PUT") {
     const body = await readRequestBody(request);
     const payload = JSON.parse(body || "{}");
-    const merged = mergeState(readState(), payload.state || {}, user);
-    writeState(merged);
+    const merged = mergeState(await readState(), payload.state || {}, user);
+    await writeState(merged);
     response.writeHead(200, {
       ...noIndexHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -1185,6 +1258,8 @@ function patchClientScriptForStoreMasters(source) {
     );
 }
 
+let pendingMutation = Promise.resolve();
+
 async function handleRequest(request, response) {
   const url = new URL(request.url, `https://${request.headers.host}`);
   if (url.pathname === "/logout") {
@@ -1200,7 +1275,13 @@ async function handleRequest(request, response) {
 
   try {
     if (request.url.startsWith("/api/")) {
-      await handleApi(request, response, user);
+      if (request.method === "GET") {
+        await handleApi(request, response, user);
+      } else {
+        const operation = pendingMutation.then(() => handleApi(request, response, user));
+        pendingMutation = operation.catch(() => {});
+        await operation;
+      }
       return;
     }
     serveFile(request, response);
