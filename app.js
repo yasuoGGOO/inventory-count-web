@@ -103,6 +103,7 @@ const messages = {
     monthlyCloseConfirm: "現在の棚卸額合計を履歴に保存し、入力数量をリセットします。集計CSVを出力してから月次締めします。",
     monthlyCloseCsvNotice: "月次締め前に集計CSVを出力します",
     masterSavedBeforeClose: "商品マスターを保存しました",
+    saveMaster: "変更を保存",
     monthlyCloseDone: "月次締めを保存し、入力数量をリセットしました",
     lastClosedInventory: "前回締め棚卸額",
     lastClosedDate: "前回締め日時",
@@ -237,6 +238,7 @@ const messages = {
     monthlyCloseConfirm: "လက်ရှိစာရင်းတန်ဖိုးကို မှတ်တမ်းသိမ်းပြီး CSV ထုတ်ပြီးနောက် အရေအတွက်များကို ဖျက်မည်။",
     monthlyCloseCsvNotice: "လစဉ်ပိတ်မီ CSV ထုတ်မည်",
     masterSavedBeforeClose: "ပစ္စည်းမာစတာကို သိမ်းပြီးပါပြီ",
+    saveMaster: "ပြောင်းလဲမှုများကို သိမ်းမည်",
     monthlyCloseDone: "လစဉ်မှတ်တမ်းသိမ်းပြီး အရေအတွက်များကို ပြန်စထားသည်",
     lastClosedInventory: "နောက်ဆုံးပိတ် စာရင်းတန်ဖိုး",
     lastClosedDate: "နောက်ဆုံးပိတ်ချိန်",
@@ -371,6 +373,7 @@ const messages = {
     monthlyCloseConfirm: "Lưu tổng giá trị kiểm kê hiện tại, xuất CSV rồi xóa số lượng đã nhập.",
     monthlyCloseCsvNotice: "Sẽ xuất CSV trước khi chốt tháng",
     masterSavedBeforeClose: "Đã lưu danh mục sản phẩm",
+    saveMaster: "Lưu thay đổi",
     monthlyCloseDone: "Đã chốt tháng và xóa số lượng đã nhập",
     lastClosedInventory: "Giá trị chốt gần nhất",
     lastClosedDate: "Thời gian chốt gần nhất",
@@ -2279,6 +2282,24 @@ function renderSummary() {
     : `<div class="empty-state">${escapeHtml(t("emptyMissing"))}</div>`;
 }
 
+async function saveMasterChanges(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    saveLocalState();
+    queueSyncState();
+    if (!await syncWithServer()) {
+      showToast(t("syncFailed"));
+      return;
+    }
+    isDirty = false;
+    elements.saveStatus.textContent = t("masterSavedBeforeClose");
+    showToast(t("masterSavedBeforeClose"));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function closeMonthlyInventory() {
   const ok = confirm(t("monthlyCloseConfirm"));
   if (!ok) return;
@@ -2946,6 +2967,7 @@ elements.draftSaveButton.addEventListener("click", saveDraft);
 elements.saveAllButton.addEventListener("click", finalizeSave);
 elements.logoutButtons.forEach((button) => button.addEventListener("click", logoutUser));
 elements.productForm.addEventListener("submit", handleProductSubmit);
+document.querySelector("#saveMasterButton")?.addEventListener("click", saveMasterChanges);
 elements.masterCategory.addEventListener("focus", () => openPickerMenu(elements.categoryPickerMenu));
 elements.masterCategory.addEventListener("input", () => openPickerMenu(elements.categoryPickerMenu));
 elements.masterUnit.addEventListener("focus", () => openPickerMenu(elements.unitPickerMenu));
