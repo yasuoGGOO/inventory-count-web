@@ -677,6 +677,16 @@ function closeMonthlyInventory(current, user) {
   const next = normalizeServerState(current);
   const store = normalizeStoreData(next.stores[user.storeId]);
   const archive = buildInventoryArchive(store, getStoreProducts(next, user.storeId), user);
+  const previous = store.inventoryArchives.find((entry) =>
+    Array.isArray(entry.targetProductIds) ||
+    Array.isArray(entry.rows) && entry.rows.some((row) => Number.isFinite(row?.quantity))
+  );
+  const previousIds = new Set(previous?.targetProductIds ?? previous?.rows
+    ?.filter((row) => Number.isFinite(row?.quantity)).map((row) => row.productId));
+  const deleted = new Set(store.deletedProductIds);
+  archive.targetProductIds = archive.rows
+    .filter((row) => !deleted.has(row.productId) && (previousIds.has(row.productId) || row.quantity !== null))
+    .map((row) => row.productId);
   store.inventoryArchives = [archive, ...store.inventoryArchives].slice(0, 36);
   store.counts = {};
   store.countUpdatedAt = {};
@@ -780,7 +790,11 @@ function restoreProductsFromLatestInventoryArchive(current, user) {
 
   const beforeIds = new Set(getStoreProducts(next, user.storeId).map((product) => product.id));
   archiveStoreProducts(store, { id: user.storeId, name: user.storeName }, getStoreProducts(next, user.storeId), "before-restore-from-inventory-archive");
-  store.products = mergeProductMasters(getStoreProducts(next, user.storeId), restoreProducts, store.deletedProductIds);
+  const existing = getStoreProducts(next, user.storeId);
+  const existingNames = new Set(existing.map((product) => product.name));
+  store.products = mergeProductMasters(existing, restoreProducts.filter((product) =>
+    !beforeIds.has(product.id) && !existingNames.has(product.name)
+  ), store.deletedProductIds);
   store.productsUpdatedAt = new Date().toISOString();
   next.stores[user.storeId] = store;
 

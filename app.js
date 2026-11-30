@@ -825,7 +825,7 @@ function saveDraft() {
 }
 
 function hasMissingInventoryInputs() {
-  return state.products.some((product) => getQuantity(product.id) === null);
+  return getInventoryTargetProducts().some((product) => getQuantity(product.id) === null);
 }
 
 function finalizeSave() {
@@ -957,12 +957,10 @@ function mergeRemoteState(remoteValue) {
   const localProductsTime = getTimestamp(state.productsUpdatedAt);
   const remoteProductsTime = getTimestamp(remote.productsUpdatedAt);
 
-  if (remoteProductsTime > localProductsTime) {
-    state.deletedProductIds = normalizeDeletedProductIds([
-      ...state.deletedProductIds,
-      ...remote.deletedProductIds
-    ]);
-    state.products = mergeProductMasters(state.products, remote.products, state.deletedProductIds);
+  if (storeChanged || remoteProductsTime >= localProductsTime || !pending && !isDirty) {
+    state.deletedProductIds = [...remote.deletedProductIds];
+    const deleted = new Set(remote.deletedProductIds);
+    state.products = remote.products.filter((product) => !deleted.has(product.id));
     state.productsUpdatedAt = remote.productsUpdatedAt;
     if (!state.products.some((product) => product.id === selectedProductId)) {
       selectedProductId = state.products[0]?.id ?? null;
@@ -1055,7 +1053,8 @@ function mergeRemoteState(remoteValue) {
 function replaceLocalState(remoteValue) {
   const remote = normalizeState(remoteValue);
   state.deletedProductIds = [...remote.deletedProductIds];
-  state.products = mergeProductMasters(state.products, remote.products, state.deletedProductIds);
+  const deleted = new Set(remote.deletedProductIds);
+  state.products = remote.products.filter((product) => !deleted.has(product.id));
   state.productsUpdatedAt = remote.productsUpdatedAt;
   state.counts = { ...remote.counts };
   state.countUpdatedAt = { ...remote.countUpdatedAt };
@@ -1801,8 +1800,23 @@ function renderCurrentStore() {
   elements.currentStoreName.textContent = state.currentStoreName || state.currentStoreId || "店舗未設定";
 }
 
+function getInventoryTargetProducts() {
+  const archive = getMonthlyArchives().find((entry) =>
+    Array.isArray(entry.targetProductIds) ||
+    Array.isArray(entry.rows) && entry.rows.some((row) => Number.isFinite(row?.quantity))
+  );
+  if (!archive) return state.products;
+
+  const previousIds = new Set(archive.targetProductIds ?? archive.rows
+    .filter((row) => Number.isFinite(row?.quantity))
+    .map((row) => row.productId));
+  return state.products.filter((product) =>
+    previousIds.has(product.id) || getQuantity(product.id) !== null
+  );
+}
+
 function getInventoryRows() {
-  return state.products.map((product) => {
+  return getInventoryTargetProducts().map((product) => {
     const quantity = getQuantity(product.id);
     const amount = quantity === null ? 0 : product.price * quantity;
     return { product, quantity, amount };
@@ -1960,7 +1974,8 @@ function selectPickerValue(type, value) {
 
 function renderProductList() {
   const keyword = normalizeSearchText(elements.productSearch.value);
-  const products = orderProductsByPrediction(state.products.filter((product) => {
+  const candidates = keyword ? state.products : getInventoryTargetProducts();
+  const products = orderProductsByPrediction(candidates.filter((product) => {
     if (!keyword) return true;
     return getSearchTargets(product).some((target) => target.includes(keyword));
   }), keyword);
@@ -2216,7 +2231,7 @@ function renderSummary() {
   elements.totalAmount.textContent = currency.format(totals.total);
   if (elements.foodAmount) elements.foodAmount.textContent = currency.format(totals.foodTotal);
   if (elements.alcoholAmount) elements.alcoholAmount.textContent = currency.format(totals.alcoholTotal);
-  elements.countedItems.textContent = `${counted} / ${state.products.length}`;
+  elements.countedItems.textContent = `${counted} / ${rows.length}`;
   elements.missingItems.textContent = String(missing.length);
   if (elements.lastClosedTotal) {
     elements.lastClosedTotal.textContent = latestArchive ? currency.format(latestArchive.total || 0) : "-";
