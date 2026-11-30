@@ -102,6 +102,7 @@ const messages = {
     monthlyClose: "月次締め・入力リセット",
     monthlyCloseConfirm: "現在の棚卸額合計を履歴に保存し、入力数量をリセットします。集計CSVを出力してから月次締めします。",
     monthlyCloseCsvNotice: "月次締め前に集計CSVを出力します",
+    masterSavedBeforeClose: "商品マスターを保存しました",
     monthlyCloseDone: "月次締めを保存し、入力数量をリセットしました",
     lastClosedInventory: "前回締め棚卸額",
     lastClosedDate: "前回締め日時",
@@ -235,6 +236,7 @@ const messages = {
     monthlyClose: "လစဉ် ပိတ်ပြီး အရေအတွက် ပြန်လည်စမည်",
     monthlyCloseConfirm: "လက်ရှိစာရင်းတန်ဖိုးကို မှတ်တမ်းသိမ်းပြီး CSV ထုတ်ပြီးနောက် အရေအတွက်များကို ဖျက်မည်။",
     monthlyCloseCsvNotice: "လစဉ်ပိတ်မီ CSV ထုတ်မည်",
+    masterSavedBeforeClose: "ပစ္စည်းမာစတာကို သိမ်းပြီးပါပြီ",
     monthlyCloseDone: "လစဉ်မှတ်တမ်းသိမ်းပြီး အရေအတွက်များကို ပြန်စထားသည်",
     lastClosedInventory: "နောက်ဆုံးပိတ် စာရင်းတန်ဖိုး",
     lastClosedDate: "နောက်ဆုံးပိတ်ချိန်",
@@ -368,6 +370,7 @@ const messages = {
     monthlyClose: "Chốt tháng và xóa số nhập",
     monthlyCloseConfirm: "Lưu tổng giá trị kiểm kê hiện tại, xuất CSV rồi xóa số lượng đã nhập.",
     monthlyCloseCsvNotice: "Sẽ xuất CSV trước khi chốt tháng",
+    masterSavedBeforeClose: "Đã lưu danh mục sản phẩm",
     monthlyCloseDone: "Đã chốt tháng và xóa số lượng đã nhập",
     lastClosedInventory: "Giá trị chốt gần nhất",
     lastClosedDate: "Thời gian chốt gần nhất",
@@ -1102,13 +1105,21 @@ async function syncWithServer(options = {}) {
 
     if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
     const payload = await response.json();
-    if (payload.state) mergeRemoteState(payload.state);
-    if (pending && !options.pullOnly) clearPendingSync();
+    if (!payload.state || (pending && !options.pullOnly &&
+        pending.state.currentStoreId !== payload.state.currentStoreId)) {
+      throw new Error("Sync response does not match the current store");
+    }
+    mergeRemoteState(payload.state);
+    if (pending && !options.pullOnly && getPendingSync()?.queuedAt === pending.queuedAt) {
+      clearPendingSync();
+    }
     if (!isDirty) {
       elements.saveStatus.textContent = t("onlineSynced", { date: new Date().toLocaleString("ja-JP") });
     }
+    return true;
   } catch {
     if (!isDirty) elements.saveStatus.textContent = t("syncFailed");
+    return false;
   }
 }
 
@@ -2272,8 +2283,14 @@ async function closeMonthlyInventory() {
   const ok = confirm(t("monthlyCloseConfirm"));
   if (!ok) return;
 
+  elements.monthlyCloseButton.disabled = true;
   try {
-    showToast(t("monthlyCloseCsvNotice"));
+    saveLocalState();
+    queueSyncState();
+    if (!await syncWithServer()) throw new Error("Save before monthly close failed");
+    isDirty = false;
+    elements.saveStatus.textContent = t("masterSavedBeforeClose");
+    showToast(t("masterSavedBeforeClose"));
     triggerCsvDownload("store", "summary");
     await new Promise((resolve) => setTimeout(resolve, 700));
     const response = await fetch("./api/monthly-close", { method: "POST" });
@@ -2285,6 +2302,8 @@ async function closeMonthlyInventory() {
     showToast(t("monthlyCloseDone"));
   } catch {
     showToast(t("syncFailed"));
+  } finally {
+    elements.monthlyCloseButton.disabled = false;
   }
 }
 
@@ -2695,7 +2714,7 @@ function deleteProduct(productId) {
   if (selectedProductId === productId) {
     selectedProductId = state.products[0]?.id ?? null;
   }
-  markDirty(t("productDeleted"));
+  persistState({ draft: true, silent: true });
   renderAll();
 }
 

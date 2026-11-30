@@ -1,4 +1,4 @@
-const CACHE_NAME = "inventory-offline-v20260831-logout-3";
+const CACHE_NAME = "inventory-offline-v20260831-logout-6";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",
