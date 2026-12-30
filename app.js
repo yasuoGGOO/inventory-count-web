@@ -785,6 +785,7 @@ function normalizeState(value = {}) {
     lastConfirmedProductId: value.lastConfirmedProductId ?? null,
     productsUpdatedAt: value.productsUpdatedAt ?? null,
     savedAt: value.savedAt ?? null,
+    countPeriod: typeof value.countPeriod === "string" ? value.countPeriod : null,
     inventoryArchives: Array.isArray(value.inventoryArchives) ? value.inventoryArchives : [],
     currentStoreId: value.currentStoreId ?? "asaka",
     currentStoreName: value.currentStoreName ?? "朝霞東口店",
@@ -960,6 +961,7 @@ function mergeRemoteState(remoteValue) {
     clearPendingSync();
   }
   const storeChanged = state.currentStoreId && state.currentStoreId !== remote.currentStoreId;
+  const periodChanged = state.countPeriod !== remote.countPeriod;
   const localProductsTime = getTimestamp(state.productsUpdatedAt);
   const remoteProductsTime = getTimestamp(remote.productsUpdatedAt);
 
@@ -973,7 +975,8 @@ function mergeRemoteState(remoteValue) {
     }
   }
 
-  if (storeChanged) {
+  if (storeChanged || periodChanged) {
+    state.countPeriod = remote.countPeriod;
     state.counts = { ...remote.counts };
     state.countUpdatedAt = { ...remote.countUpdatedAt };
     state.countEvents = [...remote.countEvents];
@@ -1058,6 +1061,7 @@ function mergeRemoteState(remoteValue) {
 
 function replaceLocalState(remoteValue) {
   const remote = normalizeState(remoteValue);
+  state.countPeriod = remote.countPeriod;
   state.deletedProductIds = [...remote.deletedProductIds];
   const deleted = new Set(remote.deletedProductIds);
   state.products = remote.products.filter((product) => !deleted.has(product.id));
@@ -1106,6 +1110,21 @@ async function syncWithServer(options = {}) {
       response = await fetch("./api/state");
     }
 
+    if (response.status === 409 && pending && !options.pullOnly) {
+      const conflict = await response.json();
+      if (conflict.error !== "count_period_changed" ||
+          conflict.state?.currentStoreId !== pending.state.currentStoreId) {
+        throw new Error("Unexpected sync conflict");
+      }
+      const latest = getPendingSync();
+      if (latest?.queuedAt !== pending.queuedAt) return false;
+      localStorage.setItem(`inventory-previous-period:${pending.state.currentStoreId}:${pending.state.countPeriod ?? "legacy"}`, JSON.stringify(pending.state));
+      clearPendingSync();
+      replaceLocalState(conflict.state);
+      isDirty = false;
+      showToast("前回分の未同期データがありました。端末に控えを残し、今月分を表示しました。");
+      return false;
+    }
     if (!response.ok) throw new Error(`Sync failed: ${response.status}`);
     const payload = await response.json();
     if (!payload.state || (pending && !options.pullOnly &&

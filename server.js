@@ -119,6 +119,7 @@ function normalizeStoreData(value = {}) {
     counts: value.counts && typeof value.counts === "object" ? value.counts : {},
     countUpdatedAt: value.countUpdatedAt && typeof value.countUpdatedAt === "object" ? value.countUpdatedAt : {},
     countEvents: Array.isArray(value.countEvents) ? value.countEvents : [],
+    countPeriod: typeof value.countPeriod === "string" ? value.countPeriod : null,
     tabletop: value.tabletop && typeof value.tabletop === "object" ? value.tabletop : {},
     tabletopUpdatedAt: value.tabletopUpdatedAt && typeof value.tabletopUpdatedAt === "object" ? value.tabletopUpdatedAt : {},
     inventoryArchives: Array.isArray(value.inventoryArchives) ? value.inventoryArchives : [],
@@ -733,6 +734,7 @@ function closeMonthlyInventory(current, user) {
   store.counts = {};
   store.countUpdatedAt = {};
   store.countEvents = [];
+  store.countPeriod = randomUUID();
   store.savedAt = archive.closedAt;
   next.stores[user.storeId] = store;
   return next;
@@ -911,7 +913,7 @@ async function handleApi(request, response, user) {
     }
     const current = await readState();
     const now = new Date().toISOString();
-    current.stores[user.storeId] = normalizeStoreData({ ...data, productsUpdatedAt: now, savedAt: now });
+    current.stores[user.storeId] = normalizeStoreData({ ...data, countPeriod: randomUUID(), productsUpdatedAt: now, savedAt: now });
     await writeState(current);
     response.writeHead(200, {
       ...noIndexHeaders, "Content-Type": "application/json", "Cache-Control": "no-store"
@@ -1076,7 +1078,14 @@ async function handleApi(request, response, user) {
   if (request.method === "PUT") {
     const body = await readRequestBody(request);
     const payload = JSON.parse(body || "{}");
-    const merged = mergeState(await readState(), payload.state || {}, user);
+    const current = await readState();
+    const currentStore = buildClientState(current, user);
+    if ((payload.state?.countPeriod ?? null) !== currentStore.countPeriod) {
+      response.writeHead(409, { ...noIndexHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" });
+      response.end(JSON.stringify({ error: "count_period_changed", state: currentStore }));
+      return;
+    }
+    const merged = mergeState(current, payload.state || {}, user);
     await writeState(merged);
     response.writeHead(200, {
       ...noIndexHeaders,
