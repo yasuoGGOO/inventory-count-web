@@ -394,8 +394,22 @@ function archiveStoreProducts(storeData, store, products, reason) {
 }
 
 function summarizeStore(storeData, products) {
+  const archive = [...storeData.inventoryArchives]
+    .sort((left, right) => timestamp(right.closedAt) - timestamp(left.closedAt))
+    .find((entry) => Array.isArray(entry.targetProductIds) ||
+      Array.isArray(entry.rows) && entry.rows.some((row) => Number.isFinite(row?.quantity)));
+  const readQuantity = (id) => {
+    const quantity = storeData.counts?.[id];
+    return quantity === "" || quantity == null ? null : parseQuantityValue(quantity);
+  };
+  if (archive) {
+    const ids = new Set(archive.targetProductIds ?? archive.rows
+      .filter((row) => Number.isFinite(row?.quantity))
+      .map((row) => row.productId));
+    products = products.filter((product) => ids.has(product.id) || readQuantity(product.id) !== null);
+  }
   const rows = products.map((product) => {
-    const quantity = Number(storeData.counts?.[product.id]);
+    const quantity = readQuantity(product.id);
     return {
       quantity: Number.isFinite(quantity) ? quantity : null,
       amount: Number.isFinite(quantity) ? quantity * Number(product.price || 0) : 0
@@ -404,7 +418,7 @@ function summarizeStore(storeData, products) {
   const counted = rows.filter((row) => row.quantity !== null).length;
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
   const alcoholTotal = products.reduce((sum, product) => {
-    const quantity = Number(storeData.counts?.[product.id]);
+    const quantity = readQuantity(product.id);
     return product.category === "酒類" && Number.isFinite(quantity)
       ? sum + quantity * Number(product.price || 0)
       : sum;
