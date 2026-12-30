@@ -1,4 +1,5 @@
 const http = require("http");
+const { randomUUID } = require("node:crypto");
 const https = require("https");
 const net = require("net");
 const fs = require("fs");
@@ -66,20 +67,24 @@ function isPublicAsset(request) {
   return ["/app.css", "/app.js", "/sw.js", "/staff_qr.png", "/staff-qr.png", "/robots.txt"].includes(pathname);
 }
 
-function getRequestUser(request) {
-  const header = request.headers.authorization || "";
-  const match = header.match(/^Basic\s+(.+)$/i);
-  if (!match) return null;
+const loginSessions = new Map();
+const sessionLifetime = 12 * 60 * 60;
 
-  const [id, password] = Buffer.from(match[1], "base64").toString("utf8").split(":");
-  const user = loginUsers[id];
-  if (!user || user.password !== password) return null;
-  const store = storeSettings.find((item) => item.id === user.storeId);
-  return { id, storeId: user.storeId, storeName: store?.name || user.storeId, isAdmin: user.isAdmin };
+function getSessionToken(request) {
+  return request.headers.cookie?.match(/(?:^|;\s*)inventory_session=([a-f0-9-]+)/)?.[1];
 }
 
-function isAuthorized(request) {
-  return isPublicAsset(request) || Boolean(getRequestUser(request));
+function getRequestUser(request) {
+  const token = getSessionToken(request);
+  const session = loginSessions.get(token);
+  if (!session || session.expires <= Date.now()) {
+    loginSessions.delete(token);
+    return null;
+  }
+  const { id } = session;
+  const user = loginUsers[id];
+  const store = storeSettings.find((item) => item.id === user.storeId);
+  return { id, storeId: user.storeId, storeName: store?.name || user.storeId, isAdmin: user.isAdmin };
 }
 
 function createStoreData() {
@@ -1086,19 +1091,23 @@ async function handleApi(request, response, user) {
   response.end(JSON.stringify({ error: "Method not allowed" }));
 }
 
-function requestLogin(response) {
-  response.writeHead(401, {
-    ...noIndexHeaders,
-    "WWW-Authenticate": 'Basic realm="Inventory Preview", charset="UTF-8"',
-    "Content-Type": "text/plain; charset=utf-8"
-  });
-  response.end("パスワードを入力してください");
+function loginDestination(value) {
+  return ["/staff.html", "/manager.html", "/admin.html"].includes(value) ? value : "/staff.html";
 }
 
-function requestLoggedOut(response) {
-  response.writeHead(401, {
+function sessionCookie(request, token, age) {
+  const secure = USE_LOCAL_HTTPS || request.headers["x-forwarded-proto"] === "https";
+  return `inventory_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? "; Secure" : ""}`;
+}
+
+function redirect(response, location, headers = {}) {
+  response.writeHead(303, { ...noIndexHeaders, ...headers, Location: location, "Cache-Control": "no-store" });
+  response.end();
+}
+
+function showLogin(response, next, failed = false) {
+  response.writeHead(failed ? 401 : 200, {
     ...noIndexHeaders,
-    "WWW-Authenticate": 'Basic realm="Inventory Preview", charset="UTF-8"',
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store"
   });
@@ -1108,20 +1117,28 @@ function requestLoggedOut(response) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow,noarchive">
-    <title>ログアウトしました</title>
+    <title>棚卸カウント表 | ログイン</title>
     <style>
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #f5f6f2; color: #1f2933; }
-      main { width: min(92vw, 420px); padding: 28px; border: 1px solid #d8ddd2; border-radius: 8px; background: #fff; box-shadow: 0 14px 32px rgba(31,41,51,.12); }
+      main { box-sizing: border-box; width: min(92vw, 420px); padding: 28px; border: 1px solid #d8ddd2; border-radius: 8px; background: #fff; }
       h1 { margin: 0 0 10px; font-size: 24px; }
       p { margin: 0 0 18px; color: #667085; line-height: 1.7; }
-      a { display: inline-flex; min-height: 44px; align-items: center; padding: 0 16px; border-radius: 8px; background: #0f766e; color: #fff; font-weight: 700; text-decoration: none; }
+      form, label { display: grid; gap: 8px; }
+      form { gap: 16px; }
+      input, button { min-height: 44px; box-sizing: border-box; padding: 8px 12px; font: inherit; border-radius: 8px; border: 1px solid #d8ddd2; }
+      button { background: #0f766e; color: #fff; font-weight: 700; cursor: pointer; }
     </style>
   </head>
   <body>
     <main>
-      <h1>ログアウトしました</h1>
-      <p>もう一度使う場合は、ログインIDとパスワードを入力してください。</p>
-      <a href="/staff.html?v=${APP_VERSION}">ログイン画面へ</a>
+      <h1>棚卸カウント表</h1>
+      ${failed ? '<p role="alert">店舗IDまたはパスワードが違います。</p>' : ""}
+      <form method="post" action="/login">
+        <input type="hidden" name="next" value="${next}">
+        <label>店舗ID<input name="id" autocomplete="username" required></label>
+        <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">ログイン</button>
+      </form>
     </main>
   </body>
 </html>`);
@@ -1262,18 +1279,47 @@ let pendingMutation = Promise.resolve();
 
 async function handleRequest(request, response) {
   const url = new URL(request.url, `https://${request.headers.host}`);
-  if (url.pathname === "/logout") {
-    requestLoggedOut(response);
+  try {
+  if (url.pathname === "/login") {
+    if (request.method !== "POST") {
+      showLogin(response, loginDestination(url.searchParams.get("next")));
+      return;
+    }
+    const form = new URLSearchParams(await readRequestBody(request));
+    const id = (form.get("id") || "").trim().toLowerCase();
+    const next = loginDestination(form.get("next"));
+    if (!Object.hasOwn(loginUsers, id) || loginUsers[id].password !== form.get("password")) {
+      showLogin(response, next, true);
+      return;
+    }
+    const now = Date.now();
+    for (const [token, session] of loginSessions) {
+      if (session.expires <= now) loginSessions.delete(token);
+    }
+    loginSessions.delete(getSessionToken(request));
+    const token = randomUUID();
+    loginSessions.set(token, { id, expires: now + sessionLifetime * 1000 });
+    redirect(response, next, { "Set-Cookie": sessionCookie(request, token, sessionLifetime) });
     return;
   }
-
+  if (url.pathname === "/logout" && request.method === "POST") {
+    loginSessions.delete(getSessionToken(request));
+    redirect(response, "/login?next=" + encodeURIComponent(loginDestination(url.searchParams.get("next"))), {
+      "Set-Cookie": sessionCookie(request, "", 0)
+    });
+    return;
+  }
   const user = getRequestUser(request);
   if (!isPublicAsset(request) && !user) {
-    requestLogin(response);
+    if (url.pathname.startsWith("/api/")) {
+      response.writeHead(401, { ...noIndexHeaders, "Cache-Control": "no-store" });
+      response.end();
+    } else {
+      redirect(response, "/login?next=" + encodeURIComponent(loginDestination(url.pathname)));
+    }
     return;
   }
 
-  try {
     if (request.url.startsWith("/api/")) {
       if (request.method === "GET") {
         await handleApi(request, response, user);

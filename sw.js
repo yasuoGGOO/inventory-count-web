@@ -1,4 +1,4 @@
-const CACHE_NAME = "inventory-offline-v20261201-zero-count";
+const CACHE_NAME = "inventory-offline-v20261201-login";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",
@@ -30,7 +30,14 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  if (url.pathname.startsWith("/api/")) {
+  if (url.pathname === "/logout" && request.method === "POST") {
+    event.respondWith(fetch(request).then(async (response) => {
+      if (response.ok) await caches.delete(CACHE_NAME);
+      return response;
+    }));
+    return;
+  }
+  if (url.pathname === "/login" || url.pathname.startsWith("/api/")) {
     return;
   }
 
@@ -41,8 +48,10 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        if (response.ok && !response.redirected) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
         return response;
       })
       .catch(() => caches.match(request).then((cached) => {

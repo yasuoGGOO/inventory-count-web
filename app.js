@@ -2510,10 +2510,20 @@ async function restorePreviousInventoryProducts() {
   }
 }
 
-function logoutUser() {
+async function logoutUser() {
   if (!confirm(t("logoutConfirm"))) return;
-  localStorage.removeItem(PENDING_SYNC_KEY);
-  window.location.href = `${window.location.protocol}//logout:logout@${window.location.host}/logout`;
+  if (getPendingSync() && !await syncWithServer()) {
+    showToast(t("syncFailed"));
+    return;
+  }
+  try {
+    const next = encodeURIComponent(window.location.pathname);
+    const response = await fetch(`/logout?next=${next}`, { method: "POST" });
+    if (!response.ok || !response.redirected) throw new Error("Logout failed");
+    window.location.replace(response.url);
+  } catch {
+    showToast(t("syncFailed"));
+  }
 }
 
 function renderSelectedAmount() {
